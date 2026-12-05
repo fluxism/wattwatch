@@ -186,6 +186,16 @@ fun QuarantineScreen(
                         else "Everything looks healthy — no high-offender user apps detected right now.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    if (state.forensics != null) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { viewModel.selectTab(io.github.fluxism.wattwatch.ui.AppTab.PROCESSES) },
+                            border = BorderStroke(1.dp, WattColors.CobaltBorder),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Browse All Processes to Throttle", color = WattColors.CobaltDark)
+                        }
+                    }
                 }
             }
         } else {

@@ -132,7 +132,8 @@ fun ForensicsScreen(
                     MetricWell(
                         label = "Partial WL",
                         value = OffenderScorer.formatCompactDuration(bs.totalPartialWakeLockMs),
-                        valueColor = if (bs.deepSleepPctOfScreenOff < 45.0) WattColors.Crimson else WattColors.Emerald,
+                        valueColor = if (bs.screenOffRealtimeMs >= 600_000L && bs.deepSleepPctOfScreenOff < 45.0)
+                            WattColors.Crimson else WattColors.Emerald,
                         subtext = bs.batteryHealthPct?.let { "Cap ${bs.maxLearnedCapacityMah} mAh" } ?: "Cumulative",
                         modifier = Modifier.weight(1f),
                     )
@@ -176,7 +177,13 @@ fun ForensicsScreen(
                     Switch(
                         checked = state.isWatchdogRunning,
                         onCheckedChange = viewModel::toggleWatchdog,
-                        colors = SwitchDefaults.colors(checkedTrackColor = WattColors.Cobalt),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = WattColors.SurfaceCard,
+                            checkedTrackColor = WattColors.Cobalt,
+                            uncheckedThumbColor = WattColors.SurfaceCard,
+                            uncheckedTrackColor = WattColors.SurfaceHover,
+                            uncheckedBorderColor = WattColors.BorderStrong,
+                        ),
                     )
                 }
 
@@ -310,11 +317,12 @@ fun ForensicsScreen(
         }
 
         // 3. Hardware Subsystem Energy Breakdown
-        if (bs.subsystems.isNotEmpty()) {
+        val meaningfulSubs = bs.subsystems.filter { it.mah >= 0.5 }.ifEmpty { bs.subsystems.take(5) }
+        if (meaningfulSubs.isNotEmpty()) {
             item(key = "subsystems") {
-                val topSubs = bs.subsystems.take(8)
-                val maxMah = (topSubs.maxOfOrNull { it.mah } ?: 1.0).coerceAtLeast(1.0)
-                val totalSubMah = topSubs.sumOf { it.mah }.coerceAtLeast(1.0)
+                val topSubs = meaningfulSubs.take(8)
+                val maxMah = (topSubs.maxOfOrNull { it.mah } ?: 1.0).coerceAtLeast(0.1)
+                val totalSubMah = topSubs.sumOf { it.mah }.coerceAtLeast(0.1)
                 TelemetryCard {
                     SectionHeader(
                         title = "Subsystem Energy Breakdown",
@@ -331,9 +339,11 @@ fun ForensicsScreen(
                                 "scrn" -> WattColors.Amber
                                 else -> WattColors.Emerald
                             }
+                            val mahText = if (sub.mah >= 10.0) "${"%.0f".format(sub.mah)} mAh"
+                            else "${"%.1f".format(sub.mah)} mAh"
                             HorizontalBarRow(
                                 label = sub.label,
-                                valueText = "${"%.0f".format(sub.mah)} mAh (${"%.0f".format(pct)}%)",
+                                valueText = "$mahText (${"%.0f".format(pct)}%)",
                                 fraction = (sub.mah / maxMah).toFloat(),
                                 barColor = color,
                             )

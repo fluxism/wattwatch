@@ -358,7 +358,7 @@ private fun CpuLoadCard(
     TelemetryCard(modifier = modifier) {
         SectionHeader(
             title = "Live CPU Activity",
-            subtitle = cpu.windowLabel.ifBlank { "Recent kernel/user CPU window" },
+            subtitle = "${cpu.processes.size} sampled processes · user + kernel %",
             trailing = {
                 StatusPill(
                     text = "Load ${"%.1f".format(cpu.load1m)} / ${"%.1f".format(cpu.load5m)}",

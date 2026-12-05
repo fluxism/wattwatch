@@ -129,33 +129,45 @@ fun AppDeepDiveSheet(
                 )
             }
 
-            // 4-tile telemetry summary
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MetricWell(
-                    label = "Energy",
-                    value = "${"%.1f".format(entry.energyMah)} mAh",
-                    modifier = Modifier.weight(1f),
-                )
-                MetricWell(
-                    label = "RAM (PSS)",
-                    value = if (entry.totalPssKb > 0) "${"%.0f".format(entry.totalRamMb)} MB" else "0 MB",
-                    valueColor = WattColors.Violet,
-                    modifier = Modifier.weight(1f),
-                )
-                MetricWell(
-                    label = "Wakelocks",
-                    value = OffenderScorer.formatCompactDuration(entry.cumulativeWakeLockMs),
-                    valueColor = if (entry.hasLongWakeLock) WattColors.Crimson else WattColors.InkPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                MetricWell(
-                    label = "Wakeups",
-                    value = entry.alarmWakeups.toString(),
-                    modifier = Modifier.weight(1f),
-                )
+            // 2x2 telemetry summary grid (spacious, never truncates on compact screens)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MetricWell(
+                        label = "Energy Draw",
+                        value = if (entry.energyMah >= 10.0) "${"%.0f".format(entry.energyMah)} mAh"
+                        else "${"%.1f".format(entry.energyMah)} mAh",
+                        subtext = "CPU ${"%.1f".format(entry.cpuPct)}%",
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricWell(
+                        label = "Memory (PSS)",
+                        value = if (entry.totalPssKb > 0) "${"%.0f".format(entry.totalRamMb)} MB" else "0 MB",
+                        valueColor = WattColors.Violet,
+                        subtext = "${entry.processes.size} active proc(s)",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MetricWell(
+                        label = "Cumulative Wakelocks",
+                        value = OffenderScorer.formatCompactDuration(entry.cumulativeWakeLockMs),
+                        valueColor = if (entry.hasLongWakeLock) WattColors.Crimson else WattColors.InkPrimary,
+                        subtext = "${entry.activeWakeLocks.size} currently held",
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricWell(
+                        label = "Alarm Wakeups",
+                        value = entry.alarmWakeups.toString(),
+                        subtext = "${entry.pendingAlarms} pending · ${entry.scheduledJobCount} jobs",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             // Quarantine Presets & Guardrail Notice
@@ -301,13 +313,14 @@ fun AppDeepDiveSheet(
                         },
                     )
 
-                    val dozeWhitelisted = livePolicy?.isUserWhitelisted ?: entry.isUserWhitelisted
+                    val isSystemExempt = livePolicy?.isSystemWhitelisted == true || entry.isSystemWhitelisted
+                    val dozeWhitelisted = (livePolicy?.isUserWhitelisted ?: entry.isUserWhitelisted) || isSystemExempt
                     PolicySwitchRow(
                         title = "Doze Battery Exemption",
-                        subtitle = if (livePolicy?.isSystemWhitelisted == true) "System-exempted by OEM"
+                        subtitle = if (isSystemExempt) "System-exempted by OEM (locked)"
                         else "IDeviceIdleController user whitelist",
                         checked = dozeWhitelisted,
-                        enabled = !policyBundle.actionInFlight && livePolicy?.isSystemWhitelisted != true,
+                        enabled = !policyBundle.actionInFlight && !isSystemExempt,
                         onCheckedChange = { wl -> viewModel.toggleDozeWhitelist(entry, wl) },
                     )
 
@@ -389,6 +402,7 @@ fun AppDeepDiveSheet(
                                 Text(p.processName, style = WattType.CompactMono, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("PID ${p.pid} · ${importanceLabel(p.importance)}", style = MaterialTheme.typography.labelSmall)
                             }
+                            Spacer(Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.End) {
                                 Text("${"%.1f".format(p.totalPssKb / 1024.0)} MB PSS", style = WattType.CompactMono.copy(color = WattColors.Violet))
                                 Text("${"%.1f".format(p.totalPrivateDirtyKb / 1024.0)} MB dirty", style = MaterialTheme.typography.labelSmall)
@@ -469,8 +483,13 @@ private fun PolicySwitchRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
                 checkedTrackColor = WattColors.Cobalt,
                 uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = WattColors.SurfaceHover,
+                uncheckedBorderColor = WattColors.BorderStrong,
+                disabledCheckedThumbColor = Color.White,
+                disabledCheckedTrackColor = WattColors.Cobalt.copy(alpha = 0.45f),
             ),
         )
     }

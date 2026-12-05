@@ -8,7 +8,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,8 +44,10 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -125,7 +129,27 @@ private fun WattWatchRoot(viewModel: WattWatchViewModel) {
 
         Scaffold(
             containerColor = WattColors.CanvasBg,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Surface(
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = WattColors.SurfaceCard,
+                        border = BorderStroke(1.dp, WattColors.CobaltBorder),
+                        shadowElevation = 4.dp,
+                    ) {
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = WattColors.SurfaceCard,
+                            contentColor = WattColors.InkPrimary,
+                            actionColor = WattColors.Cobalt,
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                    }
+                }
+            },
             topBar = {
                 Column {
                     TopAppBar(

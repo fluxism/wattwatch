@@ -76,6 +76,9 @@ private val WattLightColorScheme = lightColorScheme(
     onError = Color.White,
     errorContainer = WattColors.CrimsonSoft,
     onErrorContainer = WattColors.Crimson,
+    inverseSurface = WattColors.SurfaceCard,
+    inverseOnSurface = WattColors.InkPrimary,
+    inversePrimary = WattColors.Cobalt,
 )
 
 object WattType {
