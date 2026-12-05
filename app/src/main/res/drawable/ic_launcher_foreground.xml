@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp cobalt telemetry pulse waveform + power bolt -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M56.5,27L37.5,56.5H51.5L47.5,81L70.5,50.5H56.5L56.5,27Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0F172A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,62 L33,62 L38,52 L44,70 L50,58" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#059669"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M64,58 L69,48 L75,66 L80,58 L85,58" />
+</vector>
