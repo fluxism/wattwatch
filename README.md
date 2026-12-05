@@ -58,3 +58,6 @@ WattWatch brings hardware-level power attribution, live wakelock inspection, wak
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 Requires Android SDK 37 (`minSdk 30`), JDK 17+, and Shizuku running on device.
+
+## Releases & Signed APKs
+Signed release APKs (`WattWatch-vX.Y.Z.apk`), `SHA256SUMS.txt`, and GitHub build provenance attestations are automatically built and published by [`.github/workflows/release.yml`](.github/workflows/release.yml) on every `v*` tag push or published GitHub Release. Download the latest signed APK from [GitHub Releases](https://github.com/fluxism/wattwatch/releases).
