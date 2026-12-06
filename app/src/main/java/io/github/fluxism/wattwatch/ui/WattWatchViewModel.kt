@@ -38,6 +38,7 @@ enum class AppTab(val label: String) {
 enum class ProcessFilter(val label: String) {
     ALL("All"),
     USER("User Apps"),
+    SUSPENDED("Suspended"),
     WAKELOCK("Wakelock"),
     QUARANTINED("Quarantined"),
     SYSTEM("System"),
@@ -77,7 +78,9 @@ data class WattWatchUiState(
     val quarantineRecords: List<QuarantineRecord> = emptyList(),
     val isWatchdogRunning: Boolean = false,
     val inspectedPackage: String? = null,
+    val inspectedEntryFallback: AppForensicsEntry? = null,
     val detailPolicy: AppDetailPolicyBundle = AppDetailPolicyBundle(policy = null),
+    val pendingActionPackages: Set<String> = emptySet(),
     val snackbarMessage: String? = null,
 )
 
@@ -226,9 +229,35 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
             // Refresh open detail sheet policy too if one is open
-            _uiState.value.inspectedPackage?.let { pkg ->
-                val entry = _uiState.value.forensics?.apps?.firstOrNull { it.packageName == pkg }
-                if (entry != null) loadDetailPolicy(entry)
+            val inspectedPkg = _uiState.value.inspectedPackage
+            if (inspectedPkg != null) {
+                val freshEntry = _uiState.value.forensics?.apps?.firstOrNull { it.packageName == inspectedPkg }
+                if (freshEntry != null) {
+                    _uiState.update { state ->
+                        if (state.inspectedPackage == inspectedPkg) {
+                            state.copy(inspectedEntryFallback = freshEntry)
+                        } else state
+                    }
+                    loadDetailPolicy(freshEntry)
+                } else {
+                    val fallback = _uiState.value.inspectedEntryFallback
+                        ?.takeIf { it.packageName == inspectedPkg }
+                        ?.copy(
+                            processes = emptyList(),
+                            totalPssKb = 0,
+                            totalPrivateDirtyKb = 0,
+                            activeWakeLocks = emptyList(),
+                            isSuspended = false,
+                        )
+                    if (fallback != null) {
+                        _uiState.update { state ->
+                            if (state.inspectedPackage == inspectedPkg) {
+                                state.copy(inspectedEntryFallback = fallback)
+                            } else state
+                        }
+                        loadDetailPolicy(fallback)
+                    }
+                }
             }
         }
     }
@@ -302,15 +331,38 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun openAppInspector(packageName: String) {
+        val existing = _uiState.value.forensics?.apps?.firstOrNull { it.packageName == packageName }
         _uiState.update {
             it.copy(
                 inspectedPackage = packageName,
+                inspectedEntryFallback = existing,
                 detailPolicy = AppDetailPolicyBundle(policy = null, loading = true),
             )
         }
-        val entry = _uiState.value.forensics?.apps?.firstOrNull { it.packageName == packageName }
-        if (entry != null) {
-            loadDetailPolicy(entry)
+        if (existing != null) {
+            loadDetailPolicy(existing)
+        } else {
+            viewModelScope.launch {
+                val fallback = repo.buildFallbackEntry(packageName)
+                if (fallback != null) {
+                    _uiState.update { state ->
+                        if (state.inspectedPackage == packageName) {
+                            state.copy(inspectedEntryFallback = fallback)
+                        } else state
+                    }
+                    loadDetailPolicy(fallback)
+                } else {
+                    _uiState.update { state ->
+                        if (state.inspectedPackage == packageName) {
+                            state.copy(
+                                inspectedPackage = null,
+                                inspectedEntryFallback = null,
+                                detailPolicy = AppDetailPolicyBundle(policy = null),
+                            )
+                        } else state
+                    }
+                }
+            }
         }
     }
 
@@ -318,6 +370,7 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 inspectedPackage = null,
+                inspectedEntryFallback = null,
                 detailPolicy = AppDetailPolicyBundle(policy = null),
             )
         }
@@ -328,7 +381,20 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
             val policy = repo.getAppPolicy(entry.packageName, entry.uid, entry.userId)
             _uiState.update { state ->
                 if (state.inspectedPackage != entry.packageName) state
-                else state.copy(detailPolicy = AppDetailPolicyBundle(policy = policy, loading = false))
+                else {
+                    val syncedFallback = if (policy != null && state.inspectedEntryFallback?.packageName == entry.packageName) {
+                        state.inspectedEntryFallback.copy(
+                            standbyBucket = policy.standbyBucket,
+                            isUserWhitelisted = policy.isUserWhitelisted,
+                            isSystemWhitelisted = policy.isSystemWhitelisted,
+                            isSuspended = policy.isSuspended,
+                        )
+                    } else state.inspectedEntryFallback
+                    state.copy(
+                        inspectedEntryFallback = syncedFallback,
+                        detailPolicy = AppDetailPolicyBundle(policy = policy, loading = false),
+                    )
+                }
             }
         }
     }
@@ -451,19 +517,78 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleSuspended(entry: AppForensicsEntry, suspend: Boolean) {
+        if (entry.packageName in _uiState.value.pendingActionPackages) return
         viewModelScope.launch {
-            _uiState.update { it.copy(detailPolicy = it.detailPolicy.copy(actionInFlight = true)) }
+            _uiState.update { state ->
+                state.copy(
+                    pendingActionPackages = state.pendingActionPackages + entry.packageName,
+                    detailPolicy = if (state.inspectedPackage == entry.packageName) {
+                        state.detailPolicy.copy(actionInFlight = true, statusMessage = null)
+                    } else state.detailPolicy,
+                )
+            }
             val ok = repo.setSuspended(entry.packageName, entry.userId, suspend)
             val msg = if (ok) {
                 if (suspend) "Suspended ${entry.appName}." else "Unsuspended ${entry.appName}."
-            } else "Failed to toggle suspension."
-            _uiState.update {
-                it.copy(
+            } else {
+                if (suspend) "Failed to suspend ${entry.appName}." else "Failed to unsuspend ${entry.appName}."
+            }
+            _uiState.update { state ->
+                val updatedApps = if (ok) {
+                    state.forensics?.apps?.let { apps ->
+                        if (apps.any { it.packageName == entry.packageName }) {
+                            apps.map { app ->
+                                if (app.packageName == entry.packageName) {
+                                    app.copy(
+                                        isSuspended = suspend,
+                                        processes = if (suspend) emptyList() else app.processes,
+                                        totalPssKb = if (suspend) 0 else app.totalPssKb,
+                                        totalPrivateDirtyKb = if (suspend) 0 else app.totalPrivateDirtyKb,
+                                        activeWakeLocks = if (suspend) emptyList() else app.activeWakeLocks,
+                                    )
+                                } else app
+                            }
+                        } else if (suspend) {
+                            apps + entry.copy(
+                                isSuspended = true,
+                                processes = emptyList(),
+                                totalPssKb = 0,
+                                totalPrivateDirtyKb = 0,
+                                activeWakeLocks = emptyList(),
+                            )
+                        } else apps
+                    }
+                } else null
+                val updatedFallback = if (ok && state.inspectedEntryFallback?.packageName == entry.packageName) {
+                    state.inspectedEntryFallback.copy(
+                        isSuspended = suspend,
+                        processes = if (suspend) emptyList() else state.inspectedEntryFallback.processes,
+                        totalPssKb = if (suspend) 0 else state.inspectedEntryFallback.totalPssKb,
+                        totalPrivateDirtyKb = if (suspend) 0 else state.inspectedEntryFallback.totalPrivateDirtyKb,
+                        activeWakeLocks = if (suspend) emptyList() else state.inspectedEntryFallback.activeWakeLocks,
+                    )
+                } else state.inspectedEntryFallback
+                val isInspecting = state.inspectedPackage == entry.packageName
+                val updatedPolicy = if (ok && isInspecting) {
+                    state.detailPolicy.policy?.copy(isSuspended = suspend)
+                } else state.detailPolicy.policy
+                state.copy(
+                    forensics = if (updatedApps != null) state.forensics?.copy(apps = updatedApps) else state.forensics,
+                    inspectedEntryFallback = updatedFallback,
+                    pendingActionPackages = state.pendingActionPackages - entry.packageName,
                     snackbarMessage = msg,
-                    detailPolicy = it.detailPolicy.copy(actionInFlight = false, statusMessage = msg),
+                    detailPolicy = if (isInspecting) {
+                        state.detailPolicy.copy(
+                            policy = updatedPolicy,
+                            actionInFlight = false,
+                            statusMessage = msg,
+                        )
+                    } else state.detailPolicy,
                 )
             }
-            loadDetailPolicy(entry)
+            if (ok) {
+                delay(250L)
+            }
             refreshFullForensics()
         }
     }

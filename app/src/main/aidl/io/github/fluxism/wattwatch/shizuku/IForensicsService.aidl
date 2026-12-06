@@ -38,4 +38,7 @@ interface IForensicsService {
     boolean setDozeWhitelist(String packageName, boolean whitelisted) = 12;
     boolean forceStopPackage(String packageName, int userId) = 13;
     boolean setPackageSuspended(String packageName, int userId, boolean suspended) = 14;
+
+    // Currently suspended packages across users ("packageName|uid|userId")
+    String[] getSuspendedPackages() = 15;
 }

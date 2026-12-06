@@ -9,6 +9,7 @@ import android.os.ServiceManager
 import android.util.Log
 import androidx.annotation.Keep
 import com.android.internal.app.IAppOpsService
+import io.github.fluxism.wattwatch.data.parser.SuspendedPackagesParser
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
@@ -254,7 +255,40 @@ class ForensicsUserService() : IForensicsService.Stub() {
 
     override fun setPackageSuspended(packageName: String, userId: Int, suspended: Boolean): Boolean {
         val cmd = if (suspended) "suspend" else "unsuspend"
-        return runCommandExitZero(listOf("pm", cmd, "--user", userId.toString(), packageName))
+        val (exitCode, output) = runCommandCaptureWithExit(
+            listOf("pm", cmd, "--user", userId.toString(), packageName)
+        )
+        if (exitCode != 0) return false
+        if (output.contains("new suspended state:")) {
+            return output.contains("new suspended state: $suspended")
+        }
+        return queryIsSuspended(packageName, userId) == suspended
+    }
+
+    override fun getSuspendedPackages(): Array<String> {
+        val binder = ServiceManager.getService("package") ?: return emptyArray()
+        val pipe = ParcelFileDescriptor.createPipe()
+        val readFd = pipe[0]
+        val writeFd = pipe[1]
+        ioExecutor.execute {
+            try {
+                writeFd.use { fd ->
+                    binder.dump(fd.fileDescriptor, arrayOf("packages"))
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "getSuspendedPackages dump failed", t)
+                runCatching { writeFd.close() }
+            }
+        }
+        return runCatching {
+            readFd.use { descriptor ->
+                ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader(Charsets.UTF_8).use { reader ->
+                    SuspendedPackagesParser.parseSuspendedPackages(reader.lineSequence())
+                        .map(SuspendedPackagesParser::encodeEntry)
+                        .toTypedArray()
+                }
+            }
+        }.getOrDefault(emptyArray())
     }
 
     private fun queryStandbyBucket(packageName: String, userId: Int): Int {
@@ -290,13 +324,7 @@ class ForensicsUserService() : IForensicsService.Stub() {
 
     private fun queryIsSuspended(packageName: String, userId: Int): Boolean {
         val pkgOut = runCommandCapture(listOf("dumpsys", "package", packageName))
-        val userMarker = "User $userId:"
-        val idx = pkgOut.indexOf(userMarker)
-        if (idx >= 0) {
-            val slice = pkgOut.substring(idx, (idx + 800).coerceAtMost(pkgOut.length))
-            return slice.contains("suspended=true")
-        }
-        return false
+        return SuspendedPackagesParser.isPackageSuspendedInDump(pkgOut, packageName, userId)
     }
 
     private fun runCommandToPipe(command: List<String>): ParcelFileDescriptor? {
@@ -330,12 +358,17 @@ class ForensicsUserService() : IForensicsService.Stub() {
         }.getOrDefault("")
     }
 
-    private fun runCommandExitZero(command: List<String>): Boolean {
+    private fun runCommandCaptureWithExit(command: List<String>): Pair<Int, String> {
         return runCatching {
             val proc = ProcessBuilder(command).redirectErrorStream(true).start()
-            proc.inputStream.bufferedReader().use { it.readText() }
-            proc.waitFor() == 0
-        }.getOrDefault(false)
+            val text = proc.inputStream.bufferedReader().use { it.readText() }
+            val code = proc.waitFor()
+            code to text
+        }.getOrDefault(-1 to "")
+    }
+
+    private fun runCommandExitZero(command: List<String>): Boolean {
+        return runCommandCaptureWithExit(command).first == 0
     }
 
     private fun readSysFile(file: File): String? {

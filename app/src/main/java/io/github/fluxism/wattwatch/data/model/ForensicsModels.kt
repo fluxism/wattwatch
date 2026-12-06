@@ -220,6 +220,7 @@ data class AppForensicsEntry(
     val standbyBucket: Int,
     val isUserWhitelisted: Boolean,
     val isSystemWhitelisted: Boolean,
+    val isSuspended: Boolean = false,
     val quarantineRecord: QuarantineRecord?,
     val offenderScore: Int,
     val offenderReasons: List<String>,

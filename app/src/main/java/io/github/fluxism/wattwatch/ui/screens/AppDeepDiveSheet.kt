@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shield
@@ -59,6 +60,7 @@ import io.github.fluxism.wattwatch.ui.components.AppIconBadge
 import io.github.fluxism.wattwatch.ui.components.MetricWell
 import io.github.fluxism.wattwatch.ui.components.OffenderScorePill
 import io.github.fluxism.wattwatch.ui.components.StatusPill
+import io.github.fluxism.wattwatch.ui.components.SuspendedBadge
 import io.github.fluxism.wattwatch.ui.components.TelemetryCard
 import io.github.fluxism.wattwatch.ui.theme.WattColors
 import io.github.fluxism.wattwatch.ui.theme.WattType
@@ -74,6 +76,7 @@ fun AppDeepDiveSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isProtected = entry.guardrailTier == GuardrailTier.PROTECTED
     val livePolicy = policyBundle.policy
+    val isSuspended = livePolicy?.isSuspended ?: entry.isSuspended
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -114,6 +117,10 @@ fun AppDeepDiveSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (isSuspended) {
+                        Spacer(Modifier.height(4.dp))
+                        SuspendedBadge()
+                    }
                 }
                 OffenderScorePill(score = entry.offenderScore)
                 IconButton(onClick = onDismiss) {
@@ -340,17 +347,30 @@ fun AppDeepDiveSheet(
                             Spacer(Modifier.width(6.dp))
                             Text("Force Stop", color = WattColors.Crimson)
                         }
-                        val isSuspended = livePolicy?.isSuspended == true
-                        OutlinedButton(
-                            onClick = { viewModel.toggleSuspended(entry, !isSuspended) },
-                            enabled = !policyBundle.actionInFlight,
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, WattColors.VioletBorder),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = WattColors.Violet, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isSuspended) "Unsuspend" else "Suspend App", color = WattColors.Violet)
+                        if (isSuspended) {
+                            Button(
+                                onClick = { viewModel.toggleSuspended(entry, false) },
+                                enabled = !policyBundle.actionInFlight,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = WattColors.Violet),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Unsuspend")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { viewModel.toggleSuspended(entry, true) },
+                                enabled = !policyBundle.actionInFlight,
+                                modifier = Modifier.weight(1f),
+                                border = BorderStroke(1.dp, WattColors.VioletBorder),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = WattColors.Violet, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Suspend App", color = WattColors.Violet)
+                            }
                         }
                     }
                 }

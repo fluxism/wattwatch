@@ -211,4 +211,65 @@ class ForensicsParsersTest {
         assertEquals(6_900_000L, delta.topCulprits[0].deltaWakeLockMs)
         assertEquals(43, delta.topCulprits[0].deltaAlarmWakeups)
     }
+
+    @Test
+    fun suspendedPackagesParser_parsesModernLegacyMultiUserAndIgnoresOtherSections() {
+        val sample = """
+            Packages:
+              Package [com.example.active] (1111111):
+                appId=10301
+                User 0: ceDataInode=10 installed=true hidden=false suspended=false stopped=false enabled=0
+              Package [com.example.suspended.modern] (2222222):
+                appId=10442
+                User 0: ceDataInode=20 installed=true hidden=false suspended=true appLockEnabled=false stopped=true enabled=0 quarantined=false
+              Package [com.example.suspended.legacy] (3333333):
+                userId=10315
+                User 0: installed=true hidden=false suspended=true stopped=true enabled=0
+              Package [com.example.workonly] (4444444):
+                appId=10500
+                User 0: installed=true hidden=false suspended=false stopped=false enabled=0
+                User 10: installed=true hidden=false suspended=true stopped=true enabled=0
+              Package [com.example.uninstalled] (5555555):
+                appId=10600
+                User 0: installed=false hidden=false suspended=true stopped=true enabled=0
+            Hidden system packages:
+              Package [com.example.hidden] (6666666):
+                appId=10700
+                User 0: installed=true hidden=false suspended=true stopped=true enabled=0
+            Queries:
+              User 0:
+                com.example.active:
+                  suspended=true
+        """.trimIndent()
+
+        val parsed = SuspendedPackagesParser.parseSuspendedPackages(sample.lineSequence())
+        assertEquals(3, parsed.size)
+
+        assertEquals(
+            SuspendedPackagesParser.SuspendedPackageInfo("com.example.suspended.modern", 10442, 0),
+            parsed[0]
+        )
+        assertEquals(
+            SuspendedPackagesParser.SuspendedPackageInfo("com.example.suspended.legacy", 10315, 0),
+            parsed[1]
+        )
+        assertEquals(
+            SuspendedPackagesParser.SuspendedPackageInfo("com.example.workonly", 1_010_500, 10),
+            parsed[2]
+        )
+
+        // Single-package dump check must distinguish User 0 vs User 10 accurately
+        assertTrue(SuspendedPackagesParser.isPackageSuspendedInDump(sample, "com.example.suspended.modern", 0))
+        assertFalse(SuspendedPackagesParser.isPackageSuspendedInDump(sample, "com.example.workonly", 0))
+        assertTrue(SuspendedPackagesParser.isPackageSuspendedInDump(sample, "com.example.workonly", 10))
+        assertFalse(SuspendedPackagesParser.isPackageSuspendedInDump(sample, "com.example.active", 0))
+        assertFalse(SuspendedPackagesParser.isPackageSuspendedInDump(sample, "com.example.uninstalled", 0))
+        assertFalse(SuspendedPackagesParser.isPackageSuspendedInDump(sample, "com.example.hidden", 0))
+
+        // IPC string encode/decode round-trip
+        val encoded = SuspendedPackagesParser.encodeEntry(parsed[2])
+        assertEquals("com.example.workonly|1010500|10", encoded)
+        assertEquals(parsed[2], SuspendedPackagesParser.decodeEntry(encoded))
+        assertEquals(null, SuspendedPackagesParser.decodeEntry("malformed"))
+    }
 }

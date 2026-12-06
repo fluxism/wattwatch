@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
@@ -560,5 +561,15 @@ fun QuarantinedBadge(label: String = "Quarantined") {
         fgColor = WattColors.Cobalt,
         bgColor = WattColors.CobaltSoft,
         icon = Icons.Rounded.Shield,
+    )
+}
+
+@Composable
+fun SuspendedBadge(label: String = "Suspended") {
+    StatusPill(
+        text = label,
+        fgColor = WattColors.Violet,
+        bgColor = WattColors.VioletSoft,
+        icon = Icons.Rounded.AcUnit,
     )
 }

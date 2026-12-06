@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.util.LruCache
 import io.github.fluxism.wattwatch.data.db.WattWatchDatabase
 import io.github.fluxism.wattwatch.data.model.ActiveWakeLock
@@ -34,6 +35,7 @@ import io.github.fluxism.wattwatch.data.parser.JobSchedulerDumpParser
 import io.github.fluxism.wattwatch.data.parser.OffenderScorer
 import io.github.fluxism.wattwatch.data.parser.PowerDumpParser
 import io.github.fluxism.wattwatch.data.parser.SnapshotDeltaCalculator
+import io.github.fluxism.wattwatch.data.parser.SuspendedPackagesParser
 import io.github.fluxism.wattwatch.data.parser.SystemGuardrails
 import io.github.fluxism.wattwatch.shizuku.AppPolicyState
 import io.github.fluxism.wattwatch.shizuku.IForensicsService
@@ -235,6 +237,14 @@ class ForensicsRepository(
                     parseSysKernelWakeups(raw)
                 } else emptyList()
             }
+            val suspendedSvcDef = async {
+                runCatching {
+                    svc.suspendedPackages.mapNotNull(SuspendedPackagesParser::decodeEntry)
+                }.getOrDefault(emptyList())
+            }
+            val suspendedLocalDef = async {
+                queryLocalSuspendedPackages()
+            }
 
             val powerState = PowerDumpParser.parse(powerDef.await())
             val batteryStats = BatteryStatsCheckinParser.parse(battDef.await())
@@ -249,6 +259,21 @@ class ForensicsRepository(
             val rootKwls = rootKwlDef.await()
             val quarantineByPkg = database.getAllQuarantineRecords().associateBy { it.packageName }
 
+            val suspendedPkgUsers = LinkedHashSet<Pair<String, Int>>()
+            val suspendedUidByPkg = LinkedHashMap<String, Int>()
+            for ((pkg, uid) in suspendedLocalDef.await()) {
+                val userId = if (uid >= 0) uid / 100_000 else 0
+                suspendedPkgUsers.add(pkg to userId)
+                suspendedUidByPkg[pkg] = uid
+            }
+            for (info in suspendedSvcDef.await()) {
+                suspendedPkgUsers.add(info.packageName to info.userId)
+                val existingUid = suspendedUidByPkg[info.packageName]
+                if (existingUid == null || (existingUid < 0 && info.uid >= 0)) {
+                    suspendedUidByPkg[info.packageName] = info.uid
+                }
+            }
+
             val apps = assembleAppEntries(
                 powerState = powerState,
                 batteryStats = batteryStats,
@@ -262,6 +287,8 @@ class ForensicsRepository(
                 sysWhitelist = sysWhitelist,
                 events = events,
                 quarantineByPkg = quarantineByPkg,
+                suspendedUidByPkg = suspendedUidByPkg,
+                suspendedPkgUsers = suspendedPkgUsers,
             )
 
             val alerts = buildDiagnosticAlerts(powerState, batteryStats, apps, events)
@@ -295,6 +322,8 @@ class ForensicsRepository(
         sysWhitelist: Set<String>,
         events: List<CrashOrThermalEvent>,
         quarantineByPkg: Map<String, QuarantineRecord>,
+        suspendedUidByPkg: Map<String, Int>,
+        suspendedPkgUsers: Set<Pair<String, Int>>,
     ): List<AppForensicsEntry> {
         val procsByPkg = HashMap<String, MutableList<ProcessSnapshot>>()
         val pkgToUid = HashMap<String, Int>()
@@ -334,6 +363,12 @@ class ForensicsRepository(
         allPkgs.addAll(procsByPkg.keys)
         allPkgs.addAll(activeWlByPkg.keys)
         allPkgs.addAll(quarantineByPkg.keys)
+        allPkgs.addAll(suspendedUidByPkg.keys)
+        for ((pkg, uid) in suspendedUidByPkg) {
+            if (uid >= 0) {
+                pkgToUid.putIfAbsent(pkg, uid)
+            }
+        }
         for ((uid, mah) in batteryStats.uidEnergyMah) {
             if (mah >= 1.0) {
                 val pkg = resolvePackageForUid(uid, null, batteryStats.uidToPackages)
@@ -391,13 +426,20 @@ class ForensicsRepository(
                 totalPssKb = totalPss,
             )
 
+            val isSystem = if (meta.uid >= 0) {
+                meta.isSystem || (uid % 100_000) < 10_000
+            } else {
+                (uid % 100_000) < 10_000
+            }
+            val isSuspended = (pkg to userId) in suspendedPkgUsers
+
             AppForensicsEntry(
                 packageName = pkg,
                 appName = meta.appName,
                 uid = uid,
                 userId = userId,
-                isSystemApp = meta.isSystem || uid < 10_000,
-                guardrailTier = SystemGuardrails.classify(pkg, uid, meta.isSystem),
+                isSystemApp = isSystem,
+                guardrailTier = SystemGuardrails.classify(pkg, uid, isSystem),
                 processes = procs,
                 totalPssKb = totalPss,
                 totalPrivateDirtyKb = totalPriv,
@@ -417,6 +459,7 @@ class ForensicsRepository(
                 standbyBucket = bucket,
                 isUserWhitelisted = pkg in userWhitelist,
                 isSystemWhitelisted = pkg in sysWhitelist,
+                isSuspended = isSuspended,
                 quarantineRecord = qRec,
                 offenderScore = scoreRes.score,
                 offenderReasons = scoreRes.reasons,
@@ -427,7 +470,83 @@ class ForensicsRepository(
             compareByDescending<AppForensicsEntry> { it.offenderScore }
                 .thenByDescending { it.hasActiveWakeLock }
                 .thenByDescending { it.energyMah }
+                .thenByDescending { it.isSuspended }
                 .thenByDescending { it.totalPssKb }
+        )
+    }
+
+    private fun queryLocalSuspendedPackages(): Map<String, Int> {
+        val installed = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(0)
+            }
+        }.getOrDefault(emptyList())
+
+        val suspended = LinkedHashMap<String, Int>()
+        for (info in installed) {
+            if ((info.flags and ApplicationInfo.FLAG_SUSPENDED) != 0) {
+                suspended[info.packageName] = info.uid
+            }
+        }
+        return suspended
+    }
+
+    private fun isLocallySuspended(packageName: String): Boolean {
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            (info.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
+        }.getOrDefault(false)
+    }
+
+    suspend fun buildFallbackEntry(packageName: String): AppForensicsEntry? = withContext(Dispatchers.IO) {
+        if (packageName.isBlank()) return@withContext null
+        val qRec = database.getQuarantineRecord(packageName)
+        val meta = getOrLoadMeta(packageName)
+        val uid = qRec?.uid ?: meta.uid.takeIf { it >= 0 } ?: return@withContext null
+        val userId = qRec?.userId ?: (uid / 100_000)
+        val isSystem = if (meta.uid >= 0) {
+            meta.isSystem || (uid % 100_000) < 10_000
+        } else {
+            (uid % 100_000) < 10_000
+        }
+        AppForensicsEntry(
+            packageName = packageName,
+            appName = meta.appName,
+            uid = uid,
+            userId = userId,
+            isSystemApp = isSystem,
+            guardrailTier = SystemGuardrails.classify(packageName, uid, isSystem),
+            processes = emptyList(),
+            totalPssKb = 0,
+            totalPrivateDirtyKb = 0,
+            cpuPct = 0.0,
+            activeWakeLocks = emptyList(),
+            cumulativeWakeLockMs = 0L,
+            cumulativeWakeLocks = emptyList(),
+            energyMah = 0.0,
+            alarmWakeups = 0,
+            pendingAlarms = 0,
+            alarmStats = null,
+            scheduledJobCount = 0,
+            jobRunTimeMs = 0L,
+            jobRunCount = 0,
+            fgServiceMs = 0L,
+            crashCount = 0,
+            standbyBucket = AppPolicyState.BUCKET_ACTIVE,
+            isUserWhitelisted = false,
+            isSystemWhitelisted = false,
+            isSuspended = isLocallySuspended(packageName),
+            quarantineRecord = qRec,
+            offenderScore = 0,
+            offenderReasons = emptyList(),
         )
     }
 

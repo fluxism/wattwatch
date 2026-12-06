@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.DropdownMenu
@@ -30,6 +31,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -56,6 +58,7 @@ import io.github.fluxism.wattwatch.ui.components.MetricWell
 import io.github.fluxism.wattwatch.ui.components.OffenderScorePill
 import io.github.fluxism.wattwatch.ui.components.QuarantinedBadge
 import io.github.fluxism.wattwatch.ui.components.StandbyBucketChip
+import io.github.fluxism.wattwatch.ui.components.SuspendedBadge
 import io.github.fluxism.wattwatch.ui.components.TelemetryCard
 import io.github.fluxism.wattwatch.ui.theme.WattColors
 import io.github.fluxism.wattwatch.ui.theme.WattType
@@ -73,6 +76,7 @@ fun ProcessExplorerScreen(
             val matchesFilter = when (state.processFilter) {
                 ProcessFilter.ALL -> true
                 ProcessFilter.USER -> !app.isSystemApp
+                ProcessFilter.SUSPENDED -> app.isSuspended
                 ProcessFilter.WAKELOCK -> app.hasActiveWakeLock || app.cumulativeWakeLockMs >= 60_000L
                 ProcessFilter.QUARANTINED -> app.isQuarantined
                 ProcessFilter.SYSTEM -> app.isSystemApp
@@ -86,6 +90,8 @@ fun ProcessExplorerScreen(
                 ProcessSort.OFFENDER -> list.sortedWith(
                     compareByDescending<AppForensicsEntry> { it.offenderScore }
                         .thenByDescending { it.energyMah }
+                        .thenByDescending { it.isSuspended }
+                        .thenByDescending { it.totalPssKb }
                 )
                 ProcessSort.RAM -> list.sortedByDescending { it.totalPssKb }
                 ProcessSort.CPU -> list.sortedByDescending { it.cpuPct }
@@ -100,6 +106,7 @@ fun ProcessExplorerScreen(
     val totalProcs = allApps.sumOf { it.processes.size }
     val totalRamGb = allApps.sumOf { it.totalPssKb } / (1024.0 * 1024.0)
     val activeWlCount = allApps.count { it.hasActiveWakeLock }
+    val suspendedCount = allApps.count { it.isSuspended }
 
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
@@ -190,21 +197,27 @@ fun ProcessExplorerScreen(
             ) {
                 ProcessFilter.entries.forEach { f ->
                     val selected = f == state.processFilter
+                    val isSuspendedChip = f == ProcessFilter.SUSPENDED
+                    val chipLabel = if (isSuspendedChip && suspendedCount > 0) {
+                        "${f.label} ($suspendedCount)"
+                    } else {
+                        f.label
+                    }
                     FilterChip(
                         selected = selected,
                         onClick = { viewModel.setProcessFilter(f) },
-                        label = { Text(f.label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(chipLabel, style = MaterialTheme.typography.labelMedium) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = WattColors.SurfaceCard,
-                            selectedContainerColor = WattColors.CobaltSoft,
-                            selectedLabelColor = WattColors.CobaltDark,
-                            labelColor = WattColors.InkSecondary,
+                            selectedContainerColor = if (isSuspendedChip) WattColors.VioletSoft else WattColors.CobaltSoft,
+                            selectedLabelColor = if (isSuspendedChip) WattColors.Violet else WattColors.CobaltDark,
+                            labelColor = if (isSuspendedChip && suspendedCount > 0) WattColors.Violet else WattColors.InkSecondary,
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = WattColors.BorderHairline,
-                            selectedBorderColor = WattColors.CobaltBorder,
+                            borderColor = if (isSuspendedChip && suspendedCount > 0) WattColors.VioletBorder else WattColors.BorderHairline,
+                            selectedBorderColor = if (isSuspendedChip) WattColors.VioletBorder else WattColors.CobaltBorder,
                         ),
                     )
                 }
@@ -265,7 +278,11 @@ fun ProcessExplorerScreen(
                     } else {
                         TelemetryCard {
                             Text(
-                                text = "No apps match your current filter.",
+                                text = if (state.processFilter == ProcessFilter.SUSPENDED) {
+                                    "No suspended apps right now."
+                                } else {
+                                    "No apps match your current filter."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -276,7 +293,9 @@ fun ProcessExplorerScreen(
                     ProcessAppRow(
                         entry = entry,
                         icon = viewModel.resolveIcon(entry.packageName),
+                        isActionInFlight = entry.packageName in state.pendingActionPackages,
                         onClick = { viewModel.openAppInspector(entry.packageName) },
+                        onUnsuspend = { viewModel.toggleSuspended(entry, false) },
                     )
                 }
             }
@@ -288,11 +307,17 @@ fun ProcessExplorerScreen(
 private fun ProcessAppRow(
     entry: AppForensicsEntry,
     icon: android.graphics.Bitmap?,
+    isActionInFlight: Boolean,
     onClick: () -> Unit,
+    onUnsuspend: () -> Unit,
 ) {
     TelemetryCard(
         contentPadding = 14.dp,
-        borderColor = if (entry.hasLongWakeLock) WattColors.CrimsonBorder else WattColors.BorderHairline,
+        borderColor = when {
+            entry.hasLongWakeLock -> WattColors.CrimsonBorder
+            entry.isSuspended -> WattColors.VioletBorder
+            else -> WattColors.BorderHairline
+        },
         onClick = onClick,
     ) {
         Row(
@@ -344,6 +369,37 @@ private fun ProcessAppRow(
                 }
             }
             StandbyBucketChip(bucket = entry.standbyBucket)
+        }
+
+        if (entry.isSuspended) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SuspendedBadge()
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onUnsuspend,
+                    enabled = !isActionInFlight,
+                    border = BorderStroke(1.dp, WattColors.VioletBorder),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = WattColors.Violet,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isActionInFlight) "Unsuspending…" else "Unsuspend",
+                        style = MaterialTheme.typography.labelMedium.copy(color = WattColors.Violet),
+                    )
+                }
+            }
         }
 
         if (entry.offenderReasons.isNotEmpty()) {

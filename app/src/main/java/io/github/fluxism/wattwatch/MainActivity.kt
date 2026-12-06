@@ -351,6 +351,7 @@ private fun WattWatchRoot(viewModel: WattWatchViewModel) {
         val inspectedPkg = state.inspectedPackage
         if (inspectedPkg != null) {
             val entry = state.forensics?.apps?.firstOrNull { it.packageName == inspectedPkg }
+                ?: state.inspectedEntryFallback?.takeIf { it.packageName == inspectedPkg }
             if (entry != null) {
                 AppDeepDiveSheet(
                     entry = entry,
