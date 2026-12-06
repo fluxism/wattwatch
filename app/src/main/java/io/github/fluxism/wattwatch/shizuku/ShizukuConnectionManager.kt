@@ -2,12 +2,14 @@ package io.github.fluxism.wattwatch.shizuku
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.github.fluxism.wattwatch.BuildConfig
+import io.github.fluxism.wattwatch.data.parser.SystemGuardrails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -115,15 +117,20 @@ class ShizukuConnectionManager(private val appContext: Context) {
     }
 
     fun refreshState() {
-        if (!isShizukuInstalled()) {
-            _status.value = ShizukuStatus.NotInstalled
+        val resolvedPkg = getShizukuPackageName(appContext)
+        if (resolvedPkg != null) {
+            SystemGuardrails.registerProtectedPackage(resolvedPkg)
+        }
+        val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!binderAlive) {
+            _status.value = if (resolvedPkg != null) {
+                ShizukuStatus.NotRunning
+            } else {
+                ShizukuStatus.NotInstalled
+            }
             return
         }
-        if (!Shizuku.pingBinder()) {
-            _status.value = ShizukuStatus.NotRunning
-            return
-        }
-        if (Shizuku.isPreV11()) {
+        if (runCatching { Shizuku.isPreV11() }.getOrDefault(false)) {
             _status.value = ShizukuStatus.Error("Shizuku v11+ is required.")
             return
         }
@@ -172,28 +179,68 @@ class ShizukuConnectionManager(private val appContext: Context) {
         return if (svc.asBinder().pingBinder()) svc else null
     }
 
-    private fun isShizukuInstalled(): Boolean = getShizukuPackageName(appContext) != null
+    private fun isShizukuInstalled(): Boolean =
+        runCatching { Shizuku.pingBinder() }.getOrDefault(false) || getShizukuPackageName(appContext) != null
 
     companion object {
         private const val TAG = "ShizukuConnMgr"
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        const val SHIZUKU_REQUEST_BINDER_ACTION = "rikka.shizuku.intent.action.REQUEST_BINDER"
+        val KNOWN_SHIZUKU_PACKAGES: List<String> = listOf(
+            SHIZUKU_PACKAGE,
+            "af.shizuku.plus.api",
+        )
         const val SHIZUKU_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"
         const val SHIZUKU_GITHUB_RELEASES_URL = "https://github.com/thedjchi/Shizuku/releases"
         const val SHIZUKU_SETUP_GUIDE_URL = "https://github.com/thedjchi/Shizuku/wiki/Setup"
         private const val REQUEST_CODE_SHIZUKU = 4201
+
+        internal fun resolveShizukuPackage(
+            permissionPackage: String?,
+            binderHandlerPackages: List<String>,
+            knownInstalledPackages: List<String>,
+            hasLauncherIntent: (String) -> Boolean,
+        ): String? {
+            val candidates = LinkedHashSet<String>()
+            if (!permissionPackage.isNullOrBlank()) {
+                candidates.add(permissionPackage)
+            }
+            binderHandlerPackages.filterTo(candidates) { it.isNotBlank() }
+            knownInstalledPackages.filterTo(candidates) { it.isNotBlank() }
+            if (candidates.isEmpty()) return null
+            return candidates.firstOrNull(hasLauncherIntent) ?: candidates.first()
+        }
 
         fun getShizukuPackageName(context: Context): String? {
             val pm = context.packageManager
             val fromPermission = runCatching {
                 pm.getPermissionInfo(ShizukuProvider.PERMISSION, 0).packageName
             }.getOrNull()
-            if (!fromPermission.isNullOrBlank()) {
-                return fromPermission
+
+            val binderIntent = Intent(SHIZUKU_REQUEST_BINDER_ACTION)
+            val binderHandlers = buildList {
+                runCatching {
+                    pm.queryIntentActivities(binderIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                        .mapNotNull { it.activityInfo?.packageName }
+                }.getOrNull()?.let { addAll(it) }
+                runCatching {
+                    pm.queryBroadcastReceivers(binderIntent, 0)
+                        .mapNotNull { it.activityInfo?.packageName }
+                }.getOrNull()?.let { addAll(it) }
             }
-            return runCatching {
-                pm.getPackageInfo(SHIZUKU_PACKAGE, 0)
-                SHIZUKU_PACKAGE
-            }.getOrNull()
+
+            val knownInstalled = KNOWN_SHIZUKU_PACKAGES.filter { pkg ->
+                runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+            }
+
+            return resolveShizukuPackage(
+                permissionPackage = fromPermission,
+                binderHandlerPackages = binderHandlers,
+                knownInstalledPackages = knownInstalled,
+                hasLauncherIntent = { pkg ->
+                    runCatching { pm.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
+                },
+            )
         }
 
         suspend fun readPipeText(pfd: ParcelFileDescriptor?): String = withContext(Dispatchers.IO) {

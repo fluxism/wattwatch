@@ -32,8 +32,17 @@ object SystemGuardrails {
         "com.google.android.packageinstaller",
         "com.android.packageinstaller",
         "moe.shizuku.privileged.api",
+        "af.shizuku.plus.api",
         "io.github.fluxism.wattwatch",
     )
+
+    private val dynamicProtected = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun registerProtectedPackage(packageName: String) {
+        if (packageName.isNotBlank()) {
+            dynamicProtected.add(packageName)
+        }
+    }
 
     private val protectedPrefixes = listOf(
         "com.android.internal.",
@@ -56,7 +65,7 @@ object SystemGuardrails {
 
     fun classify(packageName: String, uid: Int, isSystemApp: Boolean): GuardrailTier {
         if (uid < 10_000) return GuardrailTier.PROTECTED
-        if (packageName in protectedExact) return GuardrailTier.PROTECTED
+        if (packageName in protectedExact || packageName in dynamicProtected) return GuardrailTier.PROTECTED
         if (protectedPrefixes.any { packageName.startsWith(it) }) return GuardrailTier.PROTECTED
         if (packageName in cautionExact) return GuardrailTier.CAUTION
         if (isSystemApp && (packageName.contains("launcher") || packageName.contains("inputmethod"))) {
