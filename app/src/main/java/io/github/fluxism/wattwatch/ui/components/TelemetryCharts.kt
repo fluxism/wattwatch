@@ -287,6 +287,8 @@ fun LivePowerSparkline(
                 .border(1.dp, WattColors.BorderHairline, RoundedCornerShape(14.dp))
                 .padding(horizontal = 10.dp, vertical = 10.dp),
         ) {
+            val gridLineColor = WattColors.BorderHairline
+            val endpointHaloColor = WattColors.SurfaceCard
             Canvas(modifier = Modifier.fillMaxWidth().height(72.dp)) {
                 val w = size.width
                 val h = size.height
@@ -295,7 +297,7 @@ fun LivePowerSparkline(
                 for (i in 0..2) {
                     val y = h * (i / 2f)
                     drawLine(
-                        color = WattColors.BorderHairline,
+                        color = gridLineColor,
                         start = Offset(0f, y),
                         end = Offset(w, y),
                         strokeWidth = 1.dp.toPx(),
@@ -355,7 +357,7 @@ fun LivePowerSparkline(
                     center = end,
                 )
                 drawCircle(
-                    color = Color.White,
+                    color = endpointHaloColor,
                     radius = 4.5.dp.toPx(),
                     center = end,
                 )

@@ -379,7 +379,7 @@ private fun RecommendedTargetCard(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                Text("Strict Quarantine", style = MaterialTheme.typography.labelMedium.copy(color = WattColors.SurfaceCard))
+                Text("Strict Quarantine", style = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onPrimary))
             }
         }
     }

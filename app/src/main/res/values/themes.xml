@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Strictly Light Theme (Never dark) -->
+    <!-- Default Light Launch Theme (dynamic light/dark applied in Compose) -->
     <style name="Theme.WattWatch" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F7F8FA</item>
         <item name="android:statusBarColor">#F7F8FA</item>

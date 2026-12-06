@@ -641,7 +641,7 @@ private fun ShizukuOnboardingCard(
             ) {
                 if (status is ShizukuStatus.Binding) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         strokeWidth = 2.5.dp,
                         modifier = Modifier.size(20.dp),
                     )
@@ -649,7 +649,7 @@ private fun ShizukuOnboardingCard(
                     Icon(
                         imageVector = Icons.Rounded.Key,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }

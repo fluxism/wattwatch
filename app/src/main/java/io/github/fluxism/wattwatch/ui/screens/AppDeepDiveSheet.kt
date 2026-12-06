@@ -483,12 +483,12 @@ private fun PolicySwitchRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = WattColors.Cobalt,
-                uncheckedThumbColor = Color.White,
+                uncheckedThumbColor = if (WattColors.isDark) WattColors.InkMuted else Color.White,
                 uncheckedTrackColor = WattColors.SurfaceHover,
                 uncheckedBorderColor = WattColors.BorderStrong,
-                disabledCheckedThumbColor = Color.White,
+                disabledCheckedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 disabledCheckedTrackColor = WattColors.Cobalt.copy(alpha = 0.45f),
             ),
         )

@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,12 +27,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,9 +62,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +82,10 @@ import io.github.fluxism.wattwatch.ui.screens.ForensicsScreen
 import io.github.fluxism.wattwatch.ui.screens.LivePulseScreen
 import io.github.fluxism.wattwatch.ui.screens.ProcessExplorerScreen
 import io.github.fluxism.wattwatch.ui.screens.QuarantineScreen
+import io.github.fluxism.wattwatch.ui.theme.ThemeMode
 import io.github.fluxism.wattwatch.ui.theme.WattColors
+import io.github.fluxism.wattwatch.ui.theme.WattDarkPalette
+import io.github.fluxism.wattwatch.ui.theme.WattLightPalette
 import io.github.fluxism.wattwatch.ui.theme.WattWatchTheme
 
 class MainActivity : ComponentActivity() {
@@ -81,13 +94,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Strictly light status bar & navigation bar (never dark theme)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE),
         )
         setContent {
-            WattWatchTheme {
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val isDarkTheme = when (state.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> systemDark
+            }
+
+            LaunchedEffect(isDarkTheme) {
+                if (isDarkTheme) {
+                    val navScrim = WattDarkPalette.surfaceCard.toArgb()
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.dark(navScrim),
+                    )
+                } else {
+                    val navScrim = WattLightPalette.surfaceCard.toArgb()
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.light(navScrim, navScrim),
+                    )
+                }
+            }
+
+            WattWatchTheme(darkTheme = isDarkTheme) {
                 WattWatchRoot(viewModel = viewModel)
             }
         }
@@ -186,6 +222,10 @@ private fun WattWatchRoot(viewModel: WattWatchViewModel) {
                             }
                         },
                         actions = {
+                            ThemeSwitcherAction(
+                                currentMode = state.themeMode,
+                                onSelectMode = viewModel::setThemeMode,
+                            )
                             IconButton(onClick = viewModel::toggleLivePause) {
                                 Icon(
                                     imageVector = if (state.isLivePollingPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
@@ -328,4 +368,72 @@ private fun tabIcon(tab: AppTab): ImageVector = when (tab) {
     AppTab.PROCESSES -> Icons.Rounded.Memory
     AppTab.FORENSICS -> Icons.Rounded.Analytics
     AppTab.QUARANTINE -> Icons.Rounded.Shield
+}
+
+@Composable
+private fun ThemeSwitcherAction(
+    currentMode: ThemeMode,
+    onSelectMode: (ThemeMode) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = themeModeIcon(currentMode),
+                contentDescription = "Theme: ${currentMode.label}",
+                tint = WattColors.InkSecondary,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = WattColors.SurfaceCard,
+            border = BorderStroke(1.dp, WattColors.BorderHairline),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            ThemeMode.entries.forEach { mode ->
+                val selected = mode == currentMode
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = if (selected) WattColors.Cobalt else WattColors.InkPrimary,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = themeModeIcon(mode),
+                            contentDescription = null,
+                            tint = if (selected) WattColors.Cobalt else WattColors.InkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    trailingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = WattColors.Cobalt,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        onSelectMode(mode)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun themeModeIcon(mode: ThemeMode): ImageVector = when (mode) {
+    ThemeMode.LIGHT -> Icons.Rounded.LightMode
+    ThemeMode.DARK -> Icons.Rounded.DarkMode
+    ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
 }

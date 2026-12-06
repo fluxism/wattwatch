@@ -1,10 +1,12 @@
 package io.github.fluxism.wattwatch.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.fluxism.wattwatch.WattWatchApp
+import io.github.fluxism.wattwatch.ui.theme.ThemeMode
 import io.github.fluxism.wattwatch.data.FullForensicsSnapshot
 import io.github.fluxism.wattwatch.data.model.AppDetailPolicyBundle
 import io.github.fluxism.wattwatch.data.model.AppForensicsEntry
@@ -58,6 +60,7 @@ enum class ForensicsSubTab(val label: String) {
 
 data class WattWatchUiState(
     val selectedTab: AppTab = AppTab.PULSE,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NotRunning,
     val latestBattery: BatteryTelemetrySample? = null,
     val batteryHistory: List<BatteryTelemetrySample> = emptyList(),
@@ -84,8 +87,13 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
     private val shizuku = app.shizukuManager
     private val repo = app.forensicsRepository
     private val batteryReader = app.batteryReader
+    private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val _uiState = MutableStateFlow(WattWatchUiState())
+    private val _uiState = MutableStateFlow(
+        WattWatchUiState(
+            themeMode = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null)),
+        )
+    )
     val uiState: StateFlow<WattWatchUiState> = _uiState.asStateFlow()
 
     private var batteryLoopJob: Job? = null
@@ -176,6 +184,11 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectTab(tab: AppTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.key).apply()
+        _uiState.update { it.copy(themeMode = mode) }
     }
 
     fun toggleLivePause() {
@@ -481,5 +494,10 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
         if (baselineId == null || forensics == null) return null
         val base = snapshots.firstOrNull { it.id == baselineId } ?: return null
         return repo.computeDeltaAgainstLatest(base, forensics.batteryStats)
+    }
+
+    companion object {
+        private const val PREFS_NAME = "wattwatch_prefs"
+        private const val KEY_THEME_MODE = "theme_mode"
     }
 }
