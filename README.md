@@ -1,8 +1,20 @@
 # WattWatch
 
-**Process Explorer & Battery Drain Forensics for Android, powered by Shizuku.**
+**Process Explorer & Battery Drain Forensics for Android — Requires the Free Shizuku App.**
 
-WattWatch brings hardware-level power attribution, live wakelock inspection, wakeup alarm & JobScheduler profiling, crash-loop detection, and reversible one-tap **Quarantine** controls to stock, unrooted Android devices using [Shizuku](https://github.com/RikkaApps/Shizuku) (UID 2000 `shell`, with optional UID 0 `root` kernel wakeup source enrichment).
+> [!IMPORTANT]
+> **WattWatch requires [Shizuku](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) (free app) to function.**
+>
+> **What is Shizuku & why is it required?** Android blocks regular apps from reading system wakelocks, running process RAM/CPU diagnostics, Battery Historian logs, and app quarantine controls. **Shizuku** is a free, open-source Android helper app (available on [Google Play](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) and [GitHub](https://github.com/thedjchi/Shizuku/releases)) that safely unlocks those built-in system diagnostics using Android's Wireless Debugging — **no root, bootloader unlock, or computer required**. Without Shizuku running, only basic live hardware battery wattage can be displayed. *(After restarting your phone, open Shizuku and tap **Start** again.)*
+
+WattWatch brings hardware-level power attribution, live wakelock inspection, wakeup alarm & JobScheduler profiling, crash-loop detection, and reversible one-tap **Quarantine** controls to stock, unrooted Android devices using Shizuku (UID 2000 `shell`, with optional UID 0 `root` kernel wakeup source enrichment).
+
+## Requirements & Quick Shizuku Setup (2 Minutes, No Root or PC)
+1. **Install the free Shizuku app** from [Google Play](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) or [GitHub Releases](https://github.com/thedjchi/Shizuku/releases).
+2. **Turn on Developer options:** Open Android **Settings → About phone** and tap **Build number** 7 times.
+3. **Connect to Wi‑Fi & enable Wireless debugging:** Open **Settings → System → Developer options** and switch on **Wireless debugging**.
+4. **Pair & Start Shizuku:** Open **Shizuku → Start via Wireless debugging → Pairing**, enter the 6-digit pairing code in Shizuku's notification, then tap **Start**.
+5. **Open WattWatch** and allow Shizuku access when prompted. *(After a phone reboot, simply open Shizuku and tap **Start** again.)*
 
 ## Screenshots
 

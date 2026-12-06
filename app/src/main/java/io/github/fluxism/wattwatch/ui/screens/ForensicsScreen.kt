@@ -76,11 +76,27 @@ fun ForensicsScreen(
     ) {
         if (bs == null) {
             item(key = "no_data") {
-                TelemetryCard {
+                TelemetryCard(
+                    containerColor = WattColors.CobaltSoft,
+                    borderColor = WattColors.CobaltBorder,
+                ) {
                     Text(
-                        text = "Connect Shizuku to run Battery Historian forensics.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Shizuku Required for Battery Forensics",
+                        style = MaterialTheme.typography.titleSmall.copy(color = WattColors.CobaltDark),
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Android blocks regular apps from reading Battery Historian, wakelock, and alarm wakeup logs. Install and start the free Shizuku helper app (no root or PC needed) from the Live Pulse tab.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkPrimary),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.Button(
+                        onClick = { viewModel.selectTab(io.github.fluxism.wattwatch.ui.AppTab.PULSE) },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = WattColors.Cobalt),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Open Shizuku Setup")
+                    }
                 }
             }
             return@LazyColumn

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -171,17 +172,29 @@ class ShizukuConnectionManager(private val appContext: Context) {
         return if (svc.asBinder().pingBinder()) svc else null
     }
 
-    private fun isShizukuInstalled(): Boolean {
-        return runCatching {
-            appContext.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
-            true
-        }.getOrDefault(false)
-    }
+    private fun isShizukuInstalled(): Boolean = getShizukuPackageName(appContext) != null
 
     companion object {
         private const val TAG = "ShizukuConnMgr"
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        const val SHIZUKU_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api"
+        const val SHIZUKU_GITHUB_RELEASES_URL = "https://github.com/thedjchi/Shizuku/releases"
+        const val SHIZUKU_SETUP_GUIDE_URL = "https://github.com/thedjchi/Shizuku/wiki/Setup"
         private const val REQUEST_CODE_SHIZUKU = 4201
+
+        fun getShizukuPackageName(context: Context): String? {
+            val pm = context.packageManager
+            val fromPermission = runCatching {
+                pm.getPermissionInfo(ShizukuProvider.PERMISSION, 0).packageName
+            }.getOrNull()
+            if (!fromPermission.isNullOrBlank()) {
+                return fromPermission
+            }
+            return runCatching {
+                pm.getPackageInfo(SHIZUKU_PACKAGE, 0)
+                SHIZUKU_PACKAGE
+            }.getOrNull()
+        }
 
         suspend fun readPipeText(pfd: ParcelFileDescriptor?): String = withContext(Dispatchers.IO) {
             if (pfd == null) return@withContext ""

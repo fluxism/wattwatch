@@ -3,6 +3,7 @@ package io.github.fluxism.wattwatch.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,10 +24,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
@@ -41,7 +47,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -550,29 +562,49 @@ private fun ShizukuOnboardingCard(
     onRequestPermission: () -> Unit,
     onRefresh: () -> Unit,
 ) {
+    if (status is ShizukuStatus.Connected) return
+
     val context = LocalContext.current
+    val isInstalled = status !is ShizukuStatus.NotInstalled
+    var showSetupGuide by rememberSaveable { mutableStateOf(!isInstalled) }
+
+    LaunchedEffect(status) {
+        if (status is ShizukuStatus.NotInstalled) {
+            showSetupGuide = true
+        }
+    }
+
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    fun openShizukuApp() {
+        val pkg = ShizukuConnectionManager.getShizukuPackageName(context)
+        val launch = pkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(launch) }
+        } else {
+            openUrl(ShizukuConnectionManager.SHIZUKU_PLAY_STORE_URL)
+        }
+    }
+
     val (title, body, primaryLabel, primaryAction) = when (status) {
         ShizukuStatus.NotInstalled -> OnboardingSpec(
-            "Shizuku Not Installed",
-            "Install Shizuku to unlock live system wakelocks, process RAM/CPU forensics, alarm wakeups, and reversible Quarantine controls—no root required.",
-            "Get Shizuku",
-            {
-                try {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases"))
-                    )
-                } catch (_: Throwable) {
-                }
-            },
+            "Shizuku Required — Not Installed",
+            "WattWatch requires the free Shizuku app to inspect system wakelocks, running process RAM/CPU, battery drain forensics, and Quarantine controls.",
+            "Get Shizuku on Google Play",
+            { openUrl(ShizukuConnectionManager.SHIZUKU_PLAY_STORE_URL) },
         )
         ShizukuStatus.NotRunning -> OnboardingSpec(
-            "Shizuku Service Is Not Running",
-            "Open Shizuku and start the service via Wireless Debugging (or Root), then tap Retry here. Live hardware battery wattage still works below.",
+            "Shizuku Required — Service Not Running",
+            "Open Shizuku and tap Start via Wireless Debugging, then tap Check Status below. (Only basic hardware wattage works while Shizuku is stopped.)",
             "Open Shizuku",
-            {
-                val launch = context.packageManager.getLaunchIntentForPackage(ShizukuConnectionManager.SHIZUKU_PACKAGE)
-                if (launch != null) context.startActivity(launch)
-            },
+            { openShizukuApp() },
         )
         ShizukuStatus.PermissionRequired -> OnboardingSpec(
             "Authorize WattWatch in Shizuku",
@@ -624,31 +656,246 @@ private fun ShizukuOnboardingCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "REQUIRED FOR FORENSICS & QUARANTINE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = WattColors.Cobalt,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
                 Text(text = title, style = MaterialTheme.typography.titleMedium.copy(color = WattColors.CobaltDark))
                 Spacer(Modifier.height(2.dp))
                 Text(text = body, style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkPrimary))
             }
         }
+
+        if (status is ShizukuStatus.NotInstalled || status is ShizukuStatus.NotRunning || status is ShizukuStatus.Error) {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = WattColors.SurfaceCard,
+                border = BorderStroke(1.dp, WattColors.CobaltBorder),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "What is Shizuku & why is it required?",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            color = WattColors.CobaltDark,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                    Text(
+                        text = "Android blocks normal apps from reading system wakelocks, process RAM/CPU diagnostics, battery history, and app quarantine controls. Shizuku is a free, open-source helper app that safely unlocks those built-in diagnostics using Android's Wireless Debugging — no root or computer required. (After restarting your phone, open Shizuku and tap Start again.)",
+                        style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkSecondary),
+                    )
+                }
+            }
+        }
+
         if (primaryLabel.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.height(12.dp))
+            if (status is ShizukuStatus.NotInstalled) {
                 Button(
                     onClick = primaryAction,
+                    modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = WattColors.Cobalt),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text(primaryLabel)
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(primaryLabel, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(
-                    onClick = onRefresh,
-                    border = BorderStroke(1.dp, WattColors.CobaltBorder),
-                    shape = RoundedCornerShape(12.dp),
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Check Status", color = WattColors.CobaltDark)
+                    OutlinedButton(
+                        onClick = { openUrl(ShizukuConnectionManager.SHIZUKU_GITHUB_RELEASES_URL) },
+                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(1.dp, WattColors.CobaltBorder),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = WattColors.CobaltDark,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("GitHub APK", color = WattColors.CobaltDark, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.weight(1f),
+                        border = BorderStroke(1.dp, WattColors.CobaltBorder),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = WattColors.CobaltDark, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Check Status", color = WattColors.CobaltDark, maxLines = 1)
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = primaryAction,
+                        colors = ButtonDefaults.buttonColors(containerColor = WattColors.Cobalt),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text(primaryLabel)
+                    }
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        border = BorderStroke(1.dp, WattColors.CobaltBorder),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Check Status", color = WattColors.CobaltDark)
+                    }
                 }
             }
+        }
+
+        if (status is ShizukuStatus.NotInstalled || status is ShizukuStatus.NotRunning || status is ShizukuStatus.Error) {
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = WattColors.CobaltBorder)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showSetupGuide = !showSetupGuide }
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Step-by-step setup guide (no root or PC)",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        color = WattColors.CobaltDark,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
+                Icon(
+                    imageVector = if (showSetupGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (showSetupGuide) "Hide setup guide" else "Show setup guide",
+                    tint = WattColors.CobaltDark,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            AnimatedVisibility(visible = showSetupGuide) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ShizukuStepItem(
+                        number = 1,
+                        completed = isInstalled,
+                        title = "Install the free Shizuku app",
+                        body = "Tap Google Play or GitHub APK above to install Shizuku.",
+                    )
+                    ShizukuStepItem(
+                        number = 2,
+                        completed = false,
+                        title = "Turn on Developer options",
+                        body = "Open Android Settings → About phone and tap \"Build number\" 7 times.",
+                    )
+                    ShizukuStepItem(
+                        number = 3,
+                        completed = false,
+                        title = "Connect to Wi‑Fi & enable Wireless debugging",
+                        body = "Go to Settings → System → Developer options and switch on Wireless debugging.",
+                    )
+                    ShizukuStepItem(
+                        number = 4,
+                        completed = false,
+                        title = "Pair & Start Shizuku",
+                        body = "Open Shizuku → Start via Wireless debugging → Pairing. Enter the 6-digit code in Shizuku's notification, then tap Start.",
+                    )
+                    ShizukuStepItem(
+                        number = 5,
+                        completed = false,
+                        title = "Return here & authorize WattWatch",
+                        body = "Come back to WattWatch, tap Check Status, and allow Shizuku access when prompted.",
+                    )
+
+                    TextButton(
+                        onClick = { openUrl(ShizukuConnectionManager.SHIZUKU_SETUP_GUIDE_URL) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "Open detailed Shizuku setup guide",
+                            style = MaterialTheme.typography.labelMedium.copy(color = WattColors.CobaltDark),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = WattColors.CobaltDark,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShizukuStepItem(
+    number: Int,
+    completed: Boolean,
+    title: String,
+    body: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (completed) WattColors.EmeraldSoft else WattColors.SurfaceCard),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (completed) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Completed",
+                    tint = WattColors.Emerald,
+                    modifier = Modifier.size(14.dp),
+                )
+            } else {
+                Text(
+                    text = number.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = WattColors.CobaltDark,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = if (completed) WattColors.Emerald else WattColors.CobaltDark,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkPrimary),
+            )
         }
     }
 }

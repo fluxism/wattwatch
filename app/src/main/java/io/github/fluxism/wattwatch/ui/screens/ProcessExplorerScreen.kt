@@ -239,12 +239,36 @@ fun ProcessExplorerScreen(
 
             if (filtered.isEmpty()) {
                 item(key = "empty") {
-                    TelemetryCard {
-                        Text(
-                            text = if (allApps.isEmpty()) "Authorize Shizuku to inspect live processes and memory."
-                            else "No apps match your current filter.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                    if (allApps.isEmpty()) {
+                        TelemetryCard(
+                            containerColor = WattColors.CobaltSoft,
+                            borderColor = WattColors.CobaltBorder,
+                        ) {
+                            Text(
+                                text = "Shizuku Required to Inspect Processes",
+                                style = MaterialTheme.typography.titleSmall.copy(color = WattColors.CobaltDark),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Android blocks regular apps from inspecting running processes and memory. Install and start the free Shizuku helper app (no root or PC needed) from the Live Pulse tab.",
+                                style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkPrimary),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            androidx.compose.material3.Button(
+                                onClick = { viewModel.selectTab(io.github.fluxism.wattwatch.ui.AppTab.PULSE) },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = WattColors.Cobalt),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Open Shizuku Setup")
+                            }
+                        }
+                    } else {
+                        TelemetryCard {
+                            Text(
+                                text = "No apps match your current filter.",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
             } else {

@@ -180,13 +180,35 @@ fun QuarantineScreen(
 
         if (recommendations.isEmpty()) {
             item(key = "rec_empty") {
-                TelemetryCard {
-                    Text(
-                        text = if (state.forensics == null) "Connect Shizuku to analyze drain offenders."
-                        else "Everything looks healthy — no high-offender user apps detected right now.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (state.forensics != null) {
+                if (state.forensics == null) {
+                    TelemetryCard(
+                        containerColor = WattColors.CobaltSoft,
+                        borderColor = WattColors.CobaltBorder,
+                    ) {
+                        Text(
+                            text = "Shizuku Required for Quarantine Controls",
+                            style = MaterialTheme.typography.titleSmall.copy(color = WattColors.CobaltDark),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Android blocks regular apps from analyzing drain offenders or throttling background apps. Install and start the free Shizuku helper app (no root or PC needed) from the Live Pulse tab.",
+                            style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkPrimary),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        androidx.compose.material3.Button(
+                            onClick = { viewModel.selectTab(io.github.fluxism.wattwatch.ui.AppTab.PULSE) },
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = WattColors.Cobalt),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Open Shizuku Setup")
+                        }
+                    }
+                } else {
+                    TelemetryCard {
+                        Text(
+                            text = "Everything looks healthy — no high-offender user apps detected right now.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         Spacer(Modifier.height(12.dp))
                         OutlinedButton(
                             onClick = { viewModel.selectTab(io.github.fluxism.wattwatch.ui.AppTab.PROCESSES) },
