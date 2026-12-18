@@ -45,6 +45,8 @@ import io.github.fluxism.wattwatch.data.model.QuarantineRecord
 import io.github.fluxism.wattwatch.ui.WattWatchUiState
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
 import io.github.fluxism.wattwatch.ui.components.AppIconBadge
+import io.github.fluxism.wattwatch.ui.components.HelpHeading
+import io.github.fluxism.wattwatch.ui.components.HelpTopic
 import io.github.fluxism.wattwatch.ui.components.OffenderScorePill
 import io.github.fluxism.wattwatch.ui.components.SectionHeader
 import io.github.fluxism.wattwatch.ui.components.StatusPill
@@ -154,15 +156,14 @@ fun QuarantineScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = headerTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = headerTitleColor
-                            ),
+                        HelpHeading(
+                            HelpTopic.RESTORE,
+                            title = headerTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(color = headerTitleColor),
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Every policy change saves the app's pre-quarantine state locally for instant 1-tap rollback.",
+                            text = "Presets save an app’s original settings for one-tap rollback; individual switches take effect without a restore point.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -186,8 +187,9 @@ fun QuarantineScreen(
         if (activeRecords.isNotEmpty()) {
             item(key = "active_header") {
                 SectionHeader(
+                    help = HelpTopic.RESTORE,
                     title = "Active Quarantine",
-                    subtitle = "Tap Restore to roll back to original OS defaults",
+                    subtitle = "Tap Restore Original to roll back to the settings saved before the first preset.",
                 )
             }
             items(activeRecords, key = { "q_${it.packageName}" }) { record ->
@@ -206,6 +208,7 @@ fun QuarantineScreen(
         if (standaloneSuspendedApps.isNotEmpty()) {
             item(key = "suspended_header") {
                 SectionHeader(
+                    help = HelpTopic.RESTORE,
                     title = "Suspended Apps",
                     subtitle = "Paused via Android package manager · tap Unsuspend to re-enable",
                 )
@@ -224,8 +227,9 @@ fun QuarantineScreen(
         // 3. Recommended Offenders to Contain
         item(key = "rec_header") {
             SectionHeader(
+                help = HelpTopic.TARGETS,
                 title = "Recommended Targets",
-                subtitle = "Top un-quarantined drainers & Doze bypassers (safe system exclusions enforced)",
+                subtitle = "Tap an app to review its activity first—the preset buttons below take effect immediately.",
             )
         }
 
@@ -298,10 +302,10 @@ fun QuarantineScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("Hardware & OS Safety Guardrails Active", style = MaterialTheme.typography.titleSmall)
+                        HelpHeading(HelpTopic.SAFETY, title = "Protected Apps", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "Core Android services (SystemUI, Phone, Settings, Shizuku, Launchers, Keyboards, and UIDs < 10000) are permanently locked against accidental quarantine or suspension.",
+                            "Core services like Phone, Settings, and Shizuku are locked against changes so your device stays usable, though other apps may still matter to you.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

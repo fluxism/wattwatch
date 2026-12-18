@@ -16,6 +16,14 @@ WattWatch brings hardware-level power attribution, live wakelock inspection, wak
 4. **Pair & Start Shizuku:** Open **Shizuku → Start via Wireless debugging → Pairing**, enter the 6-digit pairing code in Shizuku's notification, then tap **Start**.
 5. **Open WattWatch** and allow Shizuku access when prompted. *(After a phone reboot, simply open Shizuku and tap **Start** again.)*
 
+## In-App Help & Contextual Guides
+
+Tap **WattWatch** in the top bar of any tab for an overview of the app, or tap any **ⓘ** icon, section heading, setting label, or metric tile to open a contextual explanation without changing any settings. Dismiss any guide with **Got it** or the system Back gesture.
+
+For example, open **Processes**, select an app, and tap **Quarantine Presets** (or its info icon) to compare **Soft**, **Strict**, and **Freeze** before acting—since preset buttons, standby bucket chips, and policy switches take effect immediately.
+
+[Setting labels](docs/screenshots/07-setting-help.png) · [Preset guide](docs/screenshots/08-quarantine-help.png) · [Dark theme](docs/screenshots/09-quarantine-help-dark.png)
+
 ## Screenshots
 
 <table>
@@ -54,6 +62,7 @@ WattWatch brings hardware-level power attribution, live wakelock inspection, wak
 ## Key Capabilities
 - **Live Pulse:** Real-time mA / Wattage draw sparkline, battery temperature & thermal throttling status, live Doze/Wakefulness badge, currently held system wakelocks (with live durations and `WorkSource` / `WorkChain` blame attribution), top CPU consumers, and live crash-loop / thermal event detection via `READ_LOGS`.
 - **Process Explorer:** Searchable, filterable, sortable live running process inspector combining `IActivityManager` (PIDs, importance, PSS/Private Dirty RAM), `cpuinfo`, `batterystats`, App Standby Buckets, and a weighted **Offender Score (0–100)**.
+- **Process Logcat:** Inspect a bounded Logcat snapshot for any running process from an app's detail sheet—switch between PIDs, tap **Refresh** for the latest 80 entries (capped at 32,768 characters), or long-press to select and copy text. Log snapshots are excluded from saved baselines and exported reports, as logs may contain sensitive data.
 - **Battery Forensics:** On-device Battery Historian powered by direct `IBinder.dump()` streaming — Deep Sleep vs. Screen-Off Awake bar, subsystem mAh attribution (Wi-Fi, Cellular, CPU, Display, Audio, Camera, GNSS), cumulative App & Kernel wakelocks, AlarmManager wakeups, JobScheduler loops, Markdown report export, and persisted **Baseline Delta / Zero-Polling Sleep Watchdog** sessions.
 - **Reversible Quarantine Engine:** Safely throttle offending apps with automatic pre-quarantine state backup & one-tap rollback:
   - *Soft Throttle:* Moves app to `RESTRICTED` standby bucket and removes Doze whitelist exemption.

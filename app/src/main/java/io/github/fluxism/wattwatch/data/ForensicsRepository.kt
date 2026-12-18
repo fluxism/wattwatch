@@ -143,6 +143,17 @@ class ForensicsRepository(
         return meta
     }
 
+    suspend fun readProcessLogs(process: ProcessSnapshot): String? = withContext(Dispatchers.IO) {
+        val service = shizukuManager.currentServiceOrNull() ?: return@withContext null
+        try {
+            service.readProcessLogs(process.pid, process.uid, process.processName)
+        } catch (_: android.os.RemoteException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
     /**
      * Lightweight 2–3s live pulse read (only power wakelocks + running processes + cpuinfo).
      * Never dumps heavy batterystats during rapid polling!

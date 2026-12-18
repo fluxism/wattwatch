@@ -41,4 +41,7 @@ interface IForensicsService {
 
     // Currently suspended packages across users ("packageName|uid|userId")
     String[] getSuspendedPackages() = 15;
+
+    // Bounded Logcat snapshot for one live process
+    String readProcessLogs(int pid, int uid, String processName) = 16;
 }

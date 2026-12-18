@@ -134,6 +134,22 @@ class ForensicsUserService() : IForensicsService.Stub() {
         )
     }
 
+    override fun readProcessLogs(pid: Int, uid: Int, processName: String): String? {
+        if (pid <= 0 || uid < 0) return null
+        // The process list may have changed while the sheet was open.
+        val running = activityManager?.runningAppProcesses ?: return null
+        if (running.none { it.pid == pid && it.uid == uid && it.processName == processName }) return null
+
+        val (exit, output) = runCommandCaptureWithExit(
+            listOf("logcat", "-d", "-v", "threadtime", "--pid=$pid", "--uid=$uid", "-t", "80")
+        )
+        if (exit != 0) return null
+        // Keep even large multiline messages well below the Binder transaction limit.
+        return output.lineSequence()
+            .filterNot { it.startsWith("--------- beginning of ") || it.startsWith("--------- switch to ") }
+            .joinToString("\n").trimEnd().takeLast(32_768)
+    }
+
     override fun readKernelWakeupsPipe(): ParcelFileDescriptor? {
         val wakeupDir = File("/sys/class/wakeup")
         val pipe = ParcelFileDescriptor.createPipe()

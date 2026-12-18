@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,6 +73,9 @@ import io.github.fluxism.wattwatch.shizuku.ShizukuStatus
 import io.github.fluxism.wattwatch.ui.WattWatchUiState
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
 import io.github.fluxism.wattwatch.ui.components.AppIconBadge
+import io.github.fluxism.wattwatch.ui.components.HelpHeading
+import io.github.fluxism.wattwatch.ui.components.HelpLink
+import io.github.fluxism.wattwatch.ui.components.HelpTopic
 import io.github.fluxism.wattwatch.ui.components.HorizontalBarRow
 import io.github.fluxism.wattwatch.ui.components.LivePowerSparkline
 import io.github.fluxism.wattwatch.ui.components.MetricWell
@@ -122,19 +126,21 @@ fun LivePulseScreen(
         // 3. Hero Live Telemetry Card (Power draw, Sparkline, Temp, Thermal, Doze)
         item(key = "hero_power") {
             TelemetryCard {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Column {
-                        Text(
-                            text = if (latest?.isCharging == true) "CHARGING POWER" else "LIVE POWER DRAW",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = WattColors.InkMuted,
-                            ),
-                        )
+                        HelpLink(HelpTopic.POWER) {
+                            Text(
+                                text = if (latest?.isCharging == true) "CHARGING POWER" else "LIVE POWER DRAW",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WattColors.InkMuted,
+                                ),
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         val powerVal = latest?.powerWatts ?: 0.0
                         val powerColor = when {
@@ -200,6 +206,7 @@ fun LivePulseScreen(
                     }
                     val thermalStatus = latest?.thermalStatus ?: PowerManager.THERMAL_STATUS_NONE
                     MetricWell(
+                        help = HelpTopic.POWER,
                         label = "Battery Temp",
                         value = if (latest != null) "${"%.1f".format(tempC)}°C" else "—",
                         valueColor = tempColor,
@@ -207,12 +214,14 @@ fun LivePulseScreen(
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.POWER,
                         label = "Voltage",
                         value = if (latest != null) "${"%.2f".format(latest.voltageVolts)} V" else "—",
                         subtext = latest?.chargeCounterMah?.let { "${"%.0f".format(it)} mAh left" } ?: "Live rail",
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.LOCKS,
                         label = "Wake Locks",
                         value = forensics?.powerState?.activeWakeLocks?.size?.toString() ?: "—",
                         valueColor = if ((forensics?.powerState?.activeWakeLocks?.any { it.isLong } == true))
@@ -231,6 +240,7 @@ fun LivePulseScreen(
                 val activeWls = forensics.powerState.activeWakeLocks
                 TelemetryCard {
                     SectionHeader(
+                        help = HelpTopic.LOCKS,
                         title = "Active System Wakelocks",
                         subtitle = if (activeWls.isEmpty()) "No active locks holding CPU awake"
                         else "${activeWls.size} lock(s) currently acquired · tap to inspect",
@@ -369,6 +379,7 @@ private fun CpuLoadCard(
 
     TelemetryCard(modifier = modifier) {
         SectionHeader(
+            help = HelpTopic.CPU,
             title = "Live CPU Activity",
             subtitle = "${cpu.processes.size} sampled processes · user + kernel %",
             trailing = {
@@ -426,8 +437,9 @@ private fun CrashEventsCard(
     val events = forensics.events.take(8)
     TelemetryCard(modifier = modifier) {
         SectionHeader(
+            help = HelpTopic.EVENTS,
             title = "Crash Loops & Thermal Events",
-            subtitle = "Live logcat crash + events buffer (READ_LOGS)",
+            subtitle = "Recent crashes, ANRs, and thermal warnings",
         )
         Spacer(Modifier.height(12.dp))
         if (events.isEmpty()) {
@@ -527,8 +539,9 @@ private fun DiagnosticAlertCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = alert.title,
+                HelpHeading(
+                    HelpTopic.ALERTS,
+                    title = alert.title,
                     style = MaterialTheme.typography.titleSmall.copy(color = accent),
                 )
                 Spacer(Modifier.height(2.dp))
@@ -608,13 +621,13 @@ private fun ShizukuOnboardingCard(
         )
         ShizukuStatus.PermissionRequired -> OnboardingSpec(
             "Authorize WattWatch in Shizuku",
-            "Shizuku is running! Grant permission so WattWatch can start its privileged ForensicsUserService (UID 2000).",
+            "Shizuku is running—grant permission so WattWatch can read system diagnostics and manage app policies.",
             "Authorize Shizuku",
             onRequestPermission,
         )
         ShizukuStatus.Binding -> OnboardingSpec(
-            "Connecting to ForensicsUserService…",
-            "Binding privileged Binder IPC channel via Shizuku.",
+            "Connecting to Shizuku…",
+            "Establishing access to system diagnostics.",
             "",
             {},
         )
@@ -663,7 +676,9 @@ private fun ShizukuOnboardingCard(
                         fontWeight = FontWeight.Bold,
                     ),
                 )
-                Text(text = title, style = MaterialTheme.typography.titleMedium.copy(color = WattColors.CobaltDark))
+                HelpLink(HelpTopic.GUIDE) {
+                    Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(color = WattColors.CobaltDark))
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(text = body, style = MaterialTheme.typography.bodySmall.copy(color = WattColors.InkPrimary))
             }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -127,6 +128,7 @@ fun StatusPill(
 
 @Composable
 fun SectionHeader(
+    help: HelpTopic,
     title: String,
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -137,16 +139,12 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+        HelpLink(help, Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (subtitle != null) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         if (trailing != null) {
@@ -158,40 +156,43 @@ fun SectionHeader(
 
 @Composable
 fun MetricWell(
+    help: HelpTopic,
     label: String,
     value: String,
     valueColor: Color = WattColors.InkPrimary,
     subtext: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(WattColors.CanvasBg)
-            .border(1.dp, WattColors.BorderHairline, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = value,
-            style = WattType.MetricMono.copy(color = valueColor),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (subtext != null) {
-            Spacer(Modifier.height(2.dp))
+    HelpLink(help, modifier, showIcon = false) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(WattColors.CanvasBg)
+                .border(1.dp, WattColors.BorderHairline, RoundedCornerShape(14.dp))
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
             Text(
-                text = subtext,
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = WattType.MetricMono.copy(color = valueColor),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtext != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtext,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -370,16 +371,17 @@ fun LivePowerSparkline(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = "AVG ${"%.2f".format(avg)} W",
                 style = WattType.MicroMono,
             )
             Text(
-                text = "${samples.size} samples · 2s",
+                text = "${samples.size} samples",
                 style = WattType.MicroMono,
             )
             Text(
@@ -439,9 +441,10 @@ fun DeepSleepSegmentedBar(
             }
         }
         Spacer(Modifier.height(10.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             LegendDot("Deep Sleep", "${"%.0f".format(deepFrac * 100)}%", WattColors.Emerald)
             LegendDot("Screen-Off Awake", "${"%.0f".format(awakeFrac * 100)}%", WattColors.Crimson)

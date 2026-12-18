@@ -54,6 +54,8 @@ import io.github.fluxism.wattwatch.ui.WattWatchUiState
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
 import io.github.fluxism.wattwatch.ui.components.ActiveWakeLockDot
 import io.github.fluxism.wattwatch.ui.components.AppIconBadge
+import io.github.fluxism.wattwatch.ui.components.HelpLink
+import io.github.fluxism.wattwatch.ui.components.HelpTopic
 import io.github.fluxism.wattwatch.ui.components.MetricWell
 import io.github.fluxism.wattwatch.ui.components.OffenderScorePill
 import io.github.fluxism.wattwatch.ui.components.QuarantinedBadge
@@ -127,7 +129,7 @@ fun ProcessExplorerScreen(
                     value = state.processQuery,
                     onValueChange = viewModel::setProcessQuery,
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Search apps or packages…", style = MaterialTheme.typography.bodyMedium) },
+                    placeholder = { Text("Find an app…", style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = WattColors.InkMuted) },
                     trailingIcon = {
                         if (state.processQuery.isNotEmpty()) {
@@ -187,6 +189,7 @@ fun ProcessExplorerScreen(
                         }
                     }
                 }
+                HelpLink(HelpTopic.PROCESSES)
             }
 
             Row(
@@ -234,14 +237,21 @@ fun ProcessExplorerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    MetricWell(label = "Running PIDs", value = totalProcs.toString(), modifier = Modifier.weight(1f))
                     MetricWell(
+                        help = HelpTopic.MEMORY,
+                        label = "Running PIDs",
+                        value = totalProcs.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricWell(
+                        help = HelpTopic.MEMORY,
                         label = "Tracked PSS",
                         value = "${"%.2f".format(totalRamGb)} GB",
                         valueColor = WattColors.Violet,
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.LOCKS,
                         label = "Active WL Apps",
                         value = activeWlCount.toString(),
                         valueColor = if (activeWlCount > 0) WattColors.Crimson else WattColors.Emerald,

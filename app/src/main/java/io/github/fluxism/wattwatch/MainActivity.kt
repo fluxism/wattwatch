@@ -11,7 +11,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Bolt
@@ -70,12 +70,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.fluxism.wattwatch.shizuku.ShizukuStatus
 import io.github.fluxism.wattwatch.ui.AppTab
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
+import io.github.fluxism.wattwatch.ui.components.HelpLink
+import io.github.fluxism.wattwatch.ui.components.HelpTopic
 import io.github.fluxism.wattwatch.ui.components.StatusPill
 import io.github.fluxism.wattwatch.ui.screens.AppDeepDiveSheet
 import io.github.fluxism.wattwatch.ui.screens.ForensicsScreen
@@ -162,6 +165,7 @@ private fun WattWatchRoot(viewModel: WattWatchViewModel) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(WattColors.CanvasBg)) {
         val isExpandedWidth = maxWidth >= 680.dp
+        val compactToolbar = maxWidth < 450.dp * LocalDensity.current.fontScale
 
         Scaffold(
             containerColor = WattColors.CanvasBg,
@@ -194,30 +198,21 @@ private fun WattWatchRoot(viewModel: WattWatchViewModel) {
                             titleContentColor = WattColors.InkPrimary,
                         ),
                         title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = "WattWatch",
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                )
-                                when (val st = state.shizukuStatus) {
-                                    is ShizukuStatus.Connected -> StatusPill(
-                                        text = st.privilegeLabel,
-                                        fgColor = WattColors.Emerald,
-                                        bgColor = WattColors.EmeraldSoft,
-                                    )
-                                    ShizukuStatus.Binding -> StatusPill(
-                                        text = "Binding…",
-                                        fgColor = WattColors.Cobalt,
-                                        bgColor = WattColors.CobaltSoft,
-                                    )
-                                    else -> StatusPill(
-                                        text = "Shizuku Off",
-                                        fgColor = WattColors.Amber,
-                                        bgColor = WattColors.AmberSoft,
-                                    )
+                            val connection = state.shizukuStatus
+                            val (label, foreground, background) = when (connection) {
+                                is ShizukuStatus.Connected -> Triple(connection.privilegeLabel, WattColors.Emerald, WattColors.EmeraldSoft)
+                                ShizukuStatus.Binding -> Triple("Connecting…", WattColors.Cobalt, WattColors.CobaltSoft)
+                                else -> Triple("Shizuku Off", WattColors.Amber, WattColors.AmberSoft)
+                            }
+                            HelpLink(HelpTopic.GUIDE) {
+                                if (compactToolbar) {
+                                    Column(Modifier.weight(1f, fill = false)) {
+                                        Text("WattWatch", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                                        Text(label, style = MaterialTheme.typography.labelSmall, color = foreground, maxLines = 1)
+                                    }
+                                } else {
+                                    Text("WattWatch", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    StatusPill(label, foreground, background)
                                 }
                             }
                         },

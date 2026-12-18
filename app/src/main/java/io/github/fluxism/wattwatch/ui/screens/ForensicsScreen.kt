@@ -48,6 +48,8 @@ import io.github.fluxism.wattwatch.ui.WattWatchUiState
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
 import io.github.fluxism.wattwatch.ui.components.AppIconBadge
 import io.github.fluxism.wattwatch.ui.components.DeepSleepSegmentedBar
+import io.github.fluxism.wattwatch.ui.components.HelpHeading
+import io.github.fluxism.wattwatch.ui.components.HelpTopic
 import io.github.fluxism.wattwatch.ui.components.HorizontalBarRow
 import io.github.fluxism.wattwatch.ui.components.MetricWell
 import io.github.fluxism.wattwatch.ui.components.SectionHeader
@@ -106,6 +108,7 @@ fun ForensicsScreen(
         item(key = "historian_summary") {
             TelemetryCard {
                 SectionHeader(
+                    help = HelpTopic.CHARGE,
                     title = "Since Last Charge",
                     subtitle = "On battery ${OffenderScorer.formatCompactDuration(bs.batteryRealtimeMs)} · Screen off ${OffenderScorer.formatCompactDuration(bs.screenOffRealtimeMs)}",
                     trailing = {
@@ -133,12 +136,14 @@ fun ForensicsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MetricWell(
+                        help = HelpTopic.CHARGE,
                         label = "Total Drain",
                         value = "${bs.totalDischargeMah} mAh",
                         subtext = "On: ${bs.screenOnDrainMah} mAh",
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.CHARGE,
                         label = "Screen-Off Drain",
                         value = "${bs.screenOffDischargeMah} mAh",
                         valueColor = if (bs.screenOffDischargeMah > bs.screenOnDrainMah) WattColors.Crimson else WattColors.InkPrimary,
@@ -146,6 +151,7 @@ fun ForensicsScreen(
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.LOCKS,
                         label = "Partial WL",
                         value = OffenderScorer.formatCompactDuration(bs.totalPartialWakeLockMs),
                         valueColor = if (bs.screenOffRealtimeMs >= 600_000L && bs.deepSleepPctOfScreenOff < 45.0)
@@ -161,8 +167,9 @@ fun ForensicsScreen(
         item(key = "sleep_delta") {
             TelemetryCard {
                 SectionHeader(
+                    help = HelpTopic.BASELINE,
                     title = "Sleep Session & Baseline Deltas",
-                    subtitle = "Compare drain between checkpoints without background polling",
+                    subtitle = "Measure battery drain and sleep quality since a saved checkpoint",
                     trailing = {
                         StatusPill(
                             text = if (state.isWatchdogRunning) "Watchdog ON" else "Manual",
@@ -183,9 +190,9 @@ fun ForensicsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto Screen-Off / Screen-On Tracker", style = MaterialTheme.typography.titleSmall)
+                        HelpHeading(HelpTopic.TRACKER, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Zero-polling broadcast listener alerts if overnight deep sleep drops.",
+                            "Automatically record checkpoints whenever the screen turns off and back on.",
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
@@ -284,18 +291,21 @@ fun ForensicsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             MetricWell(
+                                help = HelpTopic.BASELINE,
                                 label = "Drain Δ",
                                 value = "${delta.deltaDischargeMah} mAh",
                                 subtext = "-${delta.batteryPctDrop}%",
                                 modifier = Modifier.weight(1f),
                             )
                             MetricWell(
+                                help = HelpTopic.BASELINE,
                                 label = "Deep Sleep",
                                 value = "${"%.0f".format(delta.deltaDeepSleepPct)}%",
                                 valueColor = if (delta.deltaDeepSleepPct < 55.0) WattColors.Crimson else WattColors.Emerald,
                                 modifier = Modifier.weight(1f),
                             )
                             MetricWell(
+                                help = HelpTopic.BASELINE,
                                 label = "WL Δ",
                                 value = OffenderScorer.formatCompactDuration(delta.deltaPartialWakeLockMs),
                                 modifier = Modifier.weight(1f),
@@ -303,7 +313,7 @@ fun ForensicsScreen(
                         }
                         if (delta.topCulprits.isNotEmpty()) {
                             Text(
-                                text = "Top Delta Culprits",
+                                text = "Apps active since the checkpoint",
                                 style = MaterialTheme.typography.labelSmall.copy(color = WattColors.CobaltDark),
                             )
                             delta.topCulprits.take(4).forEach { c ->
@@ -341,8 +351,9 @@ fun ForensicsScreen(
                 val totalSubMah = topSubs.sumOf { it.mah }.coerceAtLeast(0.1)
                 TelemetryCard {
                     SectionHeader(
+                        help = HelpTopic.SUBSYSTEMS,
                         title = "Subsystem Energy Breakdown",
-                        subtitle = "Hardware power rail & profile attribution (mAh)",
+                        subtitle = "Estimated battery draw by hardware component",
                     )
                     Spacer(Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -373,6 +384,7 @@ fun ForensicsScreen(
         item(key = "forensics_tabs") {
             TelemetryCard {
                 SectionHeader(
+                    help = HelpTopic.ATTRIBUTION,
                     title = "Detailed Attribution",
                     subtitle = "Tap any app entry to inspect & quarantine",
                 )

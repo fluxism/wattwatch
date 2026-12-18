@@ -16,6 +16,7 @@ import io.github.fluxism.wattwatch.data.model.ForensicsBaselineSnapshot
 import io.github.fluxism.wattwatch.data.model.QuarantineLevel
 import io.github.fluxism.wattwatch.data.model.QuarantineRecord
 import io.github.fluxism.wattwatch.monitor.SleepWatchdogService
+import io.github.fluxism.wattwatch.shizuku.ProcessSnapshot
 import io.github.fluxism.wattwatch.shizuku.AppPolicyState
 import io.github.fluxism.wattwatch.shizuku.ShizukuStatus
 import kotlinx.coroutines.Job
@@ -375,6 +376,8 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
     }
+
+    suspend fun readProcessLogs(process: ProcessSnapshot): String? = repo.readProcessLogs(process)
 
     private fun loadDetailPolicy(entry: AppForensicsEntry) {
         viewModelScope.launch {

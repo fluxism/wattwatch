@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
@@ -42,6 +44,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,8 +63,12 @@ import io.github.fluxism.wattwatch.data.model.GuardrailTier
 import io.github.fluxism.wattwatch.data.model.QuarantineLevel
 import io.github.fluxism.wattwatch.data.parser.OffenderScorer
 import io.github.fluxism.wattwatch.shizuku.AppPolicyState
+import io.github.fluxism.wattwatch.shizuku.ProcessSnapshot
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
 import io.github.fluxism.wattwatch.ui.components.AppIconBadge
+import io.github.fluxism.wattwatch.ui.components.HelpHeading
+import io.github.fluxism.wattwatch.ui.components.HelpLink
+import io.github.fluxism.wattwatch.ui.components.HelpTopic
 import io.github.fluxism.wattwatch.ui.components.MetricWell
 import io.github.fluxism.wattwatch.ui.components.OffenderScorePill
 import io.github.fluxism.wattwatch.ui.components.StatusPill
@@ -122,7 +134,9 @@ fun AppDeepDiveSheet(
                         SuspendedBadge()
                     }
                 }
-                OffenderScorePill(score = entry.offenderScore)
+                HelpLink(HelpTopic.PROCESSES, showIcon = false) {
+                    OffenderScorePill(score = entry.offenderScore)
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = WattColors.InkMuted)
                 }
@@ -143,6 +157,7 @@ fun AppDeepDiveSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MetricWell(
+                        help = HelpTopic.ENERGY,
                         label = "Energy Draw",
                         value = if (entry.energyMah >= 10.0) "${"%.0f".format(entry.energyMah)} mAh"
                         else "${"%.1f".format(entry.energyMah)} mAh",
@@ -150,6 +165,7 @@ fun AppDeepDiveSheet(
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.MEMORY,
                         label = "Memory (PSS)",
                         value = if (entry.totalPssKb > 0) "${"%.0f".format(entry.totalRamMb)} MB" else "0 MB",
                         valueColor = WattColors.Violet,
@@ -162,6 +178,7 @@ fun AppDeepDiveSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MetricWell(
+                        help = HelpTopic.LOCKS,
                         label = "Cumulative Wakelocks",
                         value = OffenderScorer.formatCompactDuration(entry.cumulativeWakeLockMs),
                         valueColor = if (entry.hasLongWakeLock) WattColors.Crimson else WattColors.InkPrimary,
@@ -169,6 +186,7 @@ fun AppDeepDiveSheet(
                         modifier = Modifier.weight(1f),
                     )
                     MetricWell(
+                        help = HelpTopic.ATTRIBUTION,
                         label = "Alarm Wakeups",
                         value = entry.alarmWakeups.toString(),
                         subtext = "${entry.pendingAlarms} pending · ${entry.scheduledJobCount} jobs",
@@ -179,28 +197,24 @@ fun AppDeepDiveSheet(
 
             // Quarantine Presets & Guardrail Notice
             TelemetryCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Quarantine Presets", style = MaterialTheme.typography.titleMedium)
+                HelpLink(HelpTopic.PRESETS, Modifier.fillMaxWidth()) {
+                    Text(HelpTopic.PRESETS.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     when (entry.guardrailTier) {
-                        GuardrailTier.PROTECTED -> StatusPill("Protected System", WattColors.Emerald, WattColors.EmeraldSoft, icon = Icons.Rounded.Lock)
+                        GuardrailTier.PROTECTED -> StatusPill("Protected", WattColors.Emerald, WattColors.EmeraldSoft, icon = Icons.Rounded.Lock)
                         GuardrailTier.CAUTION -> StatusPill("Caution", WattColors.Amber, WattColors.AmberSoft)
-                        GuardrailTier.SAFE -> StatusPill("Safe to Throttle", WattColors.Cobalt, WattColors.CobaltSoft, icon = Icons.Rounded.Shield)
+                        GuardrailTier.SAFE -> StatusPill("Standard", WattColors.Cobalt, WattColors.CobaltSoft, icon = Icons.Rounded.Shield)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
 
                 if (isProtected) {
                     Text(
-                        text = "This package is protected by WattWatch's system safety guardrail and cannot be quarantined or suspended.",
+                        text = "WattWatch locks this app against changes to protect core Android functionality.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 } else {
                     Text(
-                        text = "Original OS policies are automatically backed up before any preset is applied.",
+                        text = "Presets take effect immediately—tap the info icon to compare them before choosing.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -260,11 +274,11 @@ fun AppDeepDiveSheet(
             // Granular OS Policy Controls (via Shizuku Binder IPC)
             if (!isProtected) {
                 TelemetryCard {
-                    Text("Granular OS Controls", style = MaterialTheme.typography.titleMedium)
+                    HelpHeading(HelpTopic.CONTROLS)
                     Spacer(Modifier.height(10.dp))
 
                     val currentBucket = livePolicy?.standbyBucket ?: entry.standbyBucket
-                    Text("App Standby Bucket", style = MaterialTheme.typography.labelMedium)
+                    HelpHeading(HelpTopic.BUCKETS, style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(6.dp))
                     val buckets = listOf(
                         AppPolicyState.BUCKET_ACTIVE to "Active",
@@ -300,8 +314,8 @@ fun AppDeepDiveSheet(
 
                     val runAnyAllowed = (livePolicy?.runAnyInBackgroundMode ?: AppPolicyState.MODE_DEFAULT) != AppPolicyState.MODE_IGNORED
                     PolicySwitchRow(
-                        title = "Allow Background Execution",
-                        subtitle = "AppOp: RUN_ANY_IN_BACKGROUND",
+                        help = HelpTopic.BACKGROUND,
+                        subtitle = "Run tasks while the app isn’t open",
                         checked = runAnyAllowed,
                         enabled = !policyBundle.actionInFlight,
                         onCheckedChange = { allow ->
@@ -311,8 +325,8 @@ fun AppDeepDiveSheet(
 
                     val wakeLockAllowed = (livePolicy?.wakeLockMode ?: AppPolicyState.MODE_DEFAULT) != AppPolicyState.MODE_IGNORED
                     PolicySwitchRow(
-                        title = "Allow CPU Wake Locks",
-                        subtitle = "AppOp: WAKE_LOCK",
+                        help = HelpTopic.WAKE_PERMISSION,
+                        subtitle = "Prevent the CPU from sleeping",
                         checked = wakeLockAllowed,
                         enabled = !policyBundle.actionInFlight,
                         onCheckedChange = { allow ->
@@ -323,9 +337,9 @@ fun AppDeepDiveSheet(
                     val isSystemExempt = livePolicy?.isSystemWhitelisted == true || entry.isSystemWhitelisted
                     val dozeWhitelisted = (livePolicy?.isUserWhitelisted ?: entry.isUserWhitelisted) || isSystemExempt
                     PolicySwitchRow(
-                        title = "Doze Battery Exemption",
-                        subtitle = if (isSystemExempt) "System-exempted by OEM (locked)"
-                        else "IDeviceIdleController user whitelist",
+                        help = HelpTopic.DOZE,
+                        subtitle = if (isSystemExempt) "Managed by Android (locked)"
+                        else "Bypass Android’s Doze idle limits",
                         checked = dozeWhitelisted,
                         enabled = !policyBundle.actionInFlight && !isSystemExempt,
                         onCheckedChange = { wl -> viewModel.toggleDozeWhitelist(entry, wl) },
@@ -379,7 +393,7 @@ fun AppDeepDiveSheet(
             // Evidence: Active Wakelocks
             if (entry.activeWakeLocks.isNotEmpty()) {
                 TelemetryCard(borderColor = WattColors.CrimsonBorder) {
-                    Text("Currently Held Wakelocks (${entry.activeWakeLocks.size})", style = MaterialTheme.typography.titleMedium)
+                    HelpHeading(HelpTopic.LOCKS, title = "Currently Held Wakelocks (${entry.activeWakeLocks.size})")
                     Spacer(Modifier.height(8.dp))
                     entry.activeWakeLocks.forEach { wl ->
                         Row(
@@ -406,7 +420,7 @@ fun AppDeepDiveSheet(
             // Evidence: Live Running Processes
             if (entry.processes.isNotEmpty()) {
                 TelemetryCard {
-                    Text("Running Processes (${entry.processes.size})", style = MaterialTheme.typography.titleMedium)
+                    HelpHeading(HelpTopic.MEMORY, title = "Running Processes (${entry.processes.size})")
                     Spacer(Modifier.height(8.dp))
                     entry.processes.forEach { p ->
                         Row(
@@ -433,10 +447,12 @@ fun AppDeepDiveSheet(
                 }
             }
 
+            ProcessLogcat(entry.processes, viewModel)
+
             // Evidence: Cumulative Wakelocks & Alarms
             if (entry.cumulativeWakeLocks.isNotEmpty() || entry.alarmStats != null) {
                 TelemetryCard {
-                    Text("Forensic History", style = MaterialTheme.typography.titleMedium)
+                    HelpHeading(HelpTopic.ATTRIBUTION, title = "Forensic History")
                     if (entry.cumulativeWakeLocks.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text("Top Cumulative Wakelocks", style = MaterialTheme.typography.labelMedium)
@@ -481,7 +497,7 @@ fun AppDeepDiveSheet(
 
 @Composable
 private fun PolicySwitchRow(
-    title: String,
+    help: HelpTopic,
     subtitle: String,
     checked: Boolean,
     enabled: Boolean,
@@ -494,10 +510,13 @@ private fun PolicySwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = WattType.MicroMono)
+        HelpLink(help, Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(help.title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            }
         }
+        Spacer(Modifier.width(8.dp))
         Switch(
             checked = checked,
             enabled = enabled,
@@ -522,4 +541,62 @@ private fun importanceLabel(importance: Int): String = when {
     importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE -> "Perceptible"
     importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> "Background Service"
     else -> "Cached"
+}
+
+@Composable
+private fun ProcessLogcat(processes: List<ProcessSnapshot>, viewModel: WattWatchViewModel) {
+    TelemetryCard {
+        if (processes.isEmpty()) {
+            HelpHeading(HelpTopic.LOGCAT, title = "Logcat")
+            Text("No running processes in this snapshot.", style = MaterialTheme.typography.bodySmall)
+            return@TelemetryCard
+        }
+
+        var selectedPid by remember { mutableIntStateOf(processes.first().pid) }
+        val process = processes.firstOrNull { it.pid == selectedPid } ?: processes.first()
+        if (processes.size > 1) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                processes.forEach { item ->
+                    FilterChip(
+                        selected = item.pid == process.pid,
+                        onClick = { selectedPid = item.pid },
+                        label = { Text("PID ${item.pid}") },
+                    )
+                }
+            }
+        }
+
+        var refresh by remember { mutableIntStateOf(0) }
+        // Discard the previous text and scroll position on every process change or refresh.
+        key(process.uid, process.pid, process.processName, refresh) {
+            val logs by produceState<String?>(initialValue = null) {
+                value = viewModel.readProcessLogs(process)?.ifBlank { "No recent log entries." }
+                    ?: "Logs are unavailable—check that Shizuku is connected and refresh the process list."
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HelpHeading(HelpTopic.LOGCAT, Modifier.weight(1f), "Logcat · PID ${process.pid}")
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { refresh++ }, enabled = logs != null) {
+                    Text("Refresh")
+                }
+            }
+            Text(process.processName, style = WattType.CompactMono)
+            Spacer(Modifier.height(8.dp))
+            SelectionContainer {
+                Text(
+                    text = logs ?: "Loading logs…",
+                    style = WattType.MicroMono.copy(color = WattColors.InkPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                        .background(WattColors.CanvasBg, RoundedCornerShape(10.dp))
+                        .verticalScroll(rememberScrollState(), reverseScrolling = true)
+                        .padding(10.dp),
+                )
+            }
+        }
+    }
 }
