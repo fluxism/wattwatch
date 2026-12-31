@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import io.github.fluxism.wattwatch.data.model.ForensicsBaselineSnapshot
 import io.github.fluxism.wattwatch.data.model.QuarantineLevel
 import io.github.fluxism.wattwatch.data.model.QuarantineRecord
@@ -50,14 +51,19 @@ class WattWatchDatabase(context: Context) :
                 total_partial_wl_ms INTEGER NOT NULL,
                 uid_wl_json TEXT NOT NULL,
                 uid_energy_json TEXT NOT NULL,
-                uid_alarms_json TEXT NOT NULL
+                uid_alarms_json TEXT NOT NULL,
+                stats_start_ms INTEGER NOT NULL DEFAULT 0,
+                plugged_time_ms INTEGER NOT NULL DEFAULT -1
             )
             """.trimIndent()
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial v1 schema
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE baseline_snapshots ADD COLUMN stats_start_ms INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE baseline_snapshots ADD COLUMN plugged_time_ms INTEGER NOT NULL DEFAULT -1")
+        }
     }
 
     fun getAllQuarantineRecords(): List<QuarantineRecord> {
@@ -141,8 +147,10 @@ class WattWatchDatabase(context: Context) :
         writableDatabase.delete("quarantine_records", "package_name = ?", arrayOf(packageName))
     }
 
-    fun insertSnapshot(snapshot: ForensicsBaselineSnapshot): Long {
-        val cv = ContentValues().apply {
+    private fun snapshotValues(snapshot: ForensicsBaselineSnapshot) =
+        ContentValues().apply {
+            put("stats_start_ms", snapshot.statsStartMs)
+            put("plugged_time_ms", snapshot.pluggedTimeMs)
             put("label", snapshot.label)
             put("timestamp_ms", snapshot.timestampMs)
             put("battery_level_pct", snapshot.batteryLevelPct)
@@ -156,24 +164,42 @@ class WattWatchDatabase(context: Context) :
             put("uid_energy_json", encodeDoubleMap(snapshot.uidEnergyMah))
             put("uid_alarms_json", encodeIntMap(snapshot.uidAlarmWakeups))
         }
-        val id = writableDatabase.insert("baseline_snapshots", null, cv)
+
+    // One reserved row outside the rotating, user-deletable checkpoint history.
+    fun saveUnplug(snapshot: ForensicsBaselineSnapshot, checkpoint: Boolean): Long? =
+        writableDatabase.transaction {
+            val values = snapshotValues(snapshot).apply { put("id", UNPLUG_ID) }
+            replaceOrThrow("baseline_snapshots", null, values)
+            if (checkpoint) insertSnapshot(snapshot) else null
+        }
+
+    fun getUnplug(): ForensicsBaselineSnapshot? = readSnapshots("id = $UNPLUG_ID", 1).firstOrNull()
+
+    fun clearUnplug() {
+        writableDatabase.delete("baseline_snapshots", "id = $UNPLUG_ID", null)
+    }
+
+    fun insertSnapshot(snapshot: ForensicsBaselineSnapshot): Long {
+        val id = writableDatabase.insertOrThrow("baseline_snapshots", null, snapshotValues(snapshot))
         // Keep the latest 25 snapshots so storage stays tiny
         writableDatabase.execSQL(
             """
-            DELETE FROM baseline_snapshots WHERE id NOT IN (
-                SELECT id FROM baseline_snapshots ORDER BY timestamp_ms DESC LIMIT 25
+            DELETE FROM baseline_snapshots WHERE id > 0 AND id NOT IN (
+                SELECT id FROM baseline_snapshots WHERE id > 0 ORDER BY timestamp_ms DESC LIMIT 25
             )
             """.trimIndent()
         )
         return id
     }
 
-    fun getRecentSnapshots(limit: Int = 20): List<ForensicsBaselineSnapshot> {
+    fun getRecentSnapshots(limit: Int = 20) = readSnapshots("id > 0", limit)
+
+    private fun readSnapshots(selection: String, limit: Int): List<ForensicsBaselineSnapshot> {
         val list = mutableListOf<ForensicsBaselineSnapshot>()
         readableDatabase.query(
             "baseline_snapshots",
             null,
-            null,
+            selection,
             null,
             null,
             null,
@@ -187,6 +213,8 @@ class WattWatchDatabase(context: Context) :
                         label = c.getString(c.getColumnIndexOrThrow("label")),
                         timestampMs = c.getLong(c.getColumnIndexOrThrow("timestamp_ms")),
                         batteryLevelPct = c.getInt(c.getColumnIndexOrThrow("battery_level_pct")),
+                        statsStartMs = c.getLong(c.getColumnIndexOrThrow("stats_start_ms")),
+                        pluggedTimeMs = c.getLong(c.getColumnIndexOrThrow("plugged_time_ms")),
                         batteryRealtimeMs = c.getLong(c.getColumnIndexOrThrow("battery_realtime_ms")),
                         screenOffRealtimeMs = c.getLong(c.getColumnIndexOrThrow("screen_off_realtime_ms")),
                         screenOffUptimeMs = c.getLong(c.getColumnIndexOrThrow("screen_off_uptime_ms")),
@@ -239,6 +267,7 @@ class WattWatchDatabase(context: Context) :
 
     companion object {
         private const val DB_NAME = "wattwatch.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
+        private const val UNPLUG_ID = -1L
     }
 }

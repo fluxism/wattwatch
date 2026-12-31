@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.fluxism.wattwatch.data.BatteryTelemetryReader
 import io.github.fluxism.wattwatch.data.ForensicsRepository
 import io.github.fluxism.wattwatch.data.db.WattWatchDatabase
+import io.github.fluxism.wattwatch.monitor.UnplugMonitor
 import io.github.fluxism.wattwatch.shizuku.ShizukuConnectionManager
 
 class WattWatchApp : Application() {
@@ -20,6 +21,9 @@ class WattWatchApp : Application() {
     lateinit var forensicsRepository: ForensicsRepository
         private set
 
+    lateinit var unplugMonitor: UnplugMonitor
+        private set
+
     override fun onCreate() {
         super.onCreate()
         database = WattWatchDatabase(this)
@@ -32,5 +36,7 @@ class WattWatchApp : Application() {
             batteryReader = batteryReader,
         )
         shizukuManager.start()
+        unplugMonitor = UnplugMonitor(this)
+        unplugMonitor.start()
     }
 }

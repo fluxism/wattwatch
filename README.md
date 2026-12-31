@@ -16,6 +16,14 @@ WattWatch brings hardware-level power attribution, live wakelock inspection, wak
 4. **Pair & Start Shizuku:** Open **Shizuku → Start via Wireless debugging → Pairing**, enter the 6-digit pairing code in Shizuku's notification, then tap **Start**.
 5. **Open WattWatch** and allow Shizuku access when prompted. *(After a phone reboot, simply open Shizuku and tap **Start** again.)*
 
+## Measuring drain since unplug
+
+Open **Forensics → Since last charge**. Each unplug WattWatch observes with Shizuku connected starts a new session, even after a partial charge. Tap **Refresh** to update battery drain, screen-off awake time, partial wake locks, alarm wakeups and per-app estimates. Android reports usage by UID, so apps sharing a UID share a row.
+
+Turn on **Save checkpoint on unplug** to also save a checkpoint when the peak charge reaches your chosen minimum (initially 80%). This works with battery protection and leaves the phone’s charging limit alone. For background capture, turn on **Automatic Sleep Tracker** and keep Shizuku connected. If WattWatch missed the unplug or Android reset the counters, the next observed unplug starts a fresh comparison.
+
+Manual checkpoints are independent. **Android BatteryStats** and **Subsystem Energy Breakdown** show cumulative estimates for Android’s reporting period, which can span several charges. Saving a checkpoint never clears system counters.
+
 ## In-App Help & Contextual Guides
 
 Tap **WattWatch** in the top bar of any tab for an overview of the app, or tap any **ⓘ** icon, section heading, setting label, or metric tile to open a contextual explanation without changing any settings. Dismiss any guide with **Got it** or the system Back gesture.

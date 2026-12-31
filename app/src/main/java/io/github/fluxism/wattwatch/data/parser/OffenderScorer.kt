@@ -198,9 +198,26 @@ object OffenderScorer {
  */
 object SnapshotDeltaCalculator {
 
+    fun sinceUnplug(
+        baseline: ForensicsBaselineSnapshot,
+        current: ForensicsBaselineSnapshot,
+    ): DrainSessionDelta? {
+        // A new stats window or additional time on external power means we missed a boundary.
+        // The two realtime counters are independently rounded to milliseconds.
+        if (baseline.statsStartMs <= 0 || baseline.statsStartMs != current.statsStartMs ||
+            baseline.pluggedTimeMs < 0 || current.pluggedTimeMs < 0 ||
+            kotlin.math.abs(current.pluggedTimeMs - baseline.pluggedTimeMs) > 2 ||
+            current.timestampMs < baseline.timestampMs || current.batteryRealtimeMs < baseline.batteryRealtimeMs ||
+            current.totalDischargeMah < baseline.totalDischargeMah ||
+            current.screenOffRealtimeMs < baseline.screenOffRealtimeMs
+        ) return null
+        return compute(baseline, current, includeAllApps = true)
+    }
+
     fun compute(
         baseline: ForensicsBaselineSnapshot,
         current: ForensicsBaselineSnapshot,
+        includeAllApps: Boolean = false,
     ): DrainSessionDelta {
         val wallElapsed = (current.timestampMs - baseline.timestampMs).coerceAtLeast(0L)
         val deltaScreenOffReal = (current.screenOffRealtimeMs - baseline.screenOffRealtimeMs).coerceAtLeast(0L)
@@ -224,7 +241,8 @@ object SnapshotDeltaCalculator {
             val dWl = ((current.uidWakeLockMs[pkg] ?: 0L) - (baseline.uidWakeLockMs[pkg] ?: 0L)).coerceAtLeast(0L)
             val dMah = ((current.uidEnergyMah[pkg] ?: 0.0) - (baseline.uidEnergyMah[pkg] ?: 0.0)).coerceAtLeast(0.0)
             val dAlarms = ((current.uidAlarmWakeups[pkg] ?: 0) - (baseline.uidAlarmWakeups[pkg] ?: 0)).coerceAtLeast(0)
-            if (dWl >= 1_000L || dMah >= 0.5 || dAlarms >= 1) {
+            val active = if (includeAllApps) dWl > 0 || dMah > 0 else dWl >= 1_000L || dMah >= 0.5
+            if (active || dAlarms >= 1) {
                 AppDeltaCulprit(
                     packageName = pkg,
                     deltaWakeLockMs = dWl,
@@ -235,7 +253,6 @@ object SnapshotDeltaCalculator {
                 null
             }
         }.sortedByDescending { it.deltaWakeLockMs / 1000.0 + it.deltaEnergyMah * 30.0 + it.deltaAlarmWakeups * 10.0 }
-            .take(15)
 
         return DrainSessionDelta(
             fromLabel = baseline.label,
@@ -249,7 +266,7 @@ object SnapshotDeltaCalculator {
             deltaScreenOffAwakeMs = deltaScreenOffUp,
             deltaDeepSleepPct = deepSleepPct,
             deltaPartialWakeLockMs = deltaPartialWl,
-            topCulprits = culprits,
+            topCulprits = if (includeAllApps) culprits else culprits.take(15),
         )
     }
 }

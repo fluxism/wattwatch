@@ -144,6 +144,8 @@ data class BatteryStatsSummary(
     val cumulativeWakeLocks: List<CumulativeWakeLock> = emptyList(),
     val kernelWakeLocks: List<KernelWakeLock> = emptyList(),
     val jobStats: List<JobBatteryStat> = emptyList(),
+    val statsStartMs: Long = 0L,
+    val pluggedTimeMs: Long = -1L,
 ) {
     val screenOffAwakeMs: Long
         get() = (screenOffUptimeMs.coerceAtMost(screenOffRealtimeMs)).coerceAtLeast(0L)
@@ -245,6 +247,8 @@ data class ForensicsBaselineSnapshot(
     val uidWakeLockMs: Map<String, Long>,
     val uidEnergyMah: Map<String, Double>,
     val uidAlarmWakeups: Map<String, Int>,
+    val statsStartMs: Long = 0L,
+    val pluggedTimeMs: Long = -1L,
 )
 
 data class AppDeltaCulprit(

@@ -105,9 +105,16 @@ enum class HelpTopic(val title: String, vararg val sections: Pair<String, String
         "Reading a log line" to "Each entry starts with a timestamp followed by the process ID, thread ID, and severity level: V (verbose), D (debug), I (info), W (warning), E (error), and F (fatal). The tag beside the level names the component that logged the message; isolated warnings rarely explain battery drain on their own.",
         "Privacy and copying" to "Long-press inside the log view to select and copy text. Because logs can contain account identifiers, URLs, or other personal information, review them carefully before sharing—WattWatch excludes Logcat text from saved baselines and exported reports.",
     ),
+    UNPLUG(
+        "Since last charge",
+        "When it starts" to "Each time WattWatch sees external power disconnect, it records a local starting point using Shizuku. Tap Refresh to compare the latest counters. Reconnecting power ends this session.",
+        "What changed" to "Drain is the drop in battery level and Android’s estimate in mAh. Awake counts screen-off time with the CPU running. Partial locks can overlap. App rows show estimated energy, partial wake lock time and alarm wakeups by Android UID. Shared UIDs are grouped under one app.",
+        "Automatic checkpoint" to "Choose a minimum level to also save a selectable checkpoint at unplug. The highest level seen while plugged in counts, even if charging paused at a battery protection limit. This setting does not change your phone’s charging limit.",
+        "In the background" to "Enable Automatic Sleep Tracker below to keep WattWatch running. If the app misses an unplug, Shizuku is unavailable at that moment or Android resets its counters, wait for the next unplug.",
+    ),
     CHARGE(
-        "Since Last Charge",
-        "Total and screen-off drain" to "Shows Android’s estimate of battery charge discharged in milliamp-hours (mAh) since the last full charge, with screen-off drain representing the portion used while the display was off. Read these figures alongside the elapsed durations above the bar to judge whether the drain rate is reasonable.",
+        "Android BatteryStats",
+        "Total and screen-off drain" to "Shows Android’s estimate of battery charge discharged in milliamp-hours (mAh) over the current Android reporting period, which may span several charges, with screen-off drain representing the portion used while the display was off. Read these figures alongside the elapsed durations above the bar to judge whether the drain rate is reasonable.",
         "Sleep chart" to "Splits screen-off time into Deep Sleep (when the processor powers down to conserve energy) and Screen-Off Awake (when background activity keeps it running). Calls or audio playback can legitimately explain awake time, while Partial WL totals cumulative partial wake lock duration.",
         "Export" to "Generates a Markdown summary and opens Android’s share sheet. Because the report includes app names, package IDs, and wake lock tags, check its contents before sharing.",
     ),
@@ -125,7 +132,7 @@ enum class HelpTopic(val title: String, vararg val sections: Pair<String, String
     ),
     SUBSYSTEMS(
         "Subsystem Energy",
-        "Where the charge went" to "Breaks down Android’s estimated power draw by hardware component, such as the display, CPU, cellular radio, Wi-Fi, and GPS. Because multiple apps share these components, a tall Display bar often simply reflects normal screen-on use.",
+        "Where the charge went" to "These estimates accumulate until Android resets BatteryStats. Unplugging and saving a WattWatch checkpoint leave these totals unchanged. The bars show estimated power draw by hardware component, such as the display, CPU, cellular radio, Wi-Fi, and GPS. Because multiple apps share these components, a tall Display bar often simply reflects normal screen-on use.",
         "Comparing the bars" to "Use the mAh values to spot which hardware subsystems contributed most to battery drain, keeping in mind that device reporting and rounding vary. Avoid adding subsystem figures to per-app totals, since both views measure overlapping portions of the same energy use.",
     ),
     ATTRIBUTION(

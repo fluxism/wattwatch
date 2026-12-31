@@ -43,7 +43,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Captures lightweight batterystats baselines on screen-off and screen-on transitions to compute overnight battery drain forensics without polling." />
+                android:value="Captures lightweight batterystats baselines on screen transitions and unplug events to measure battery drain without polling." />
         </service>
 
         <provider

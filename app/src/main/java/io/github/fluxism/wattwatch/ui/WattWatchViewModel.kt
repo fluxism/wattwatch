@@ -15,7 +15,9 @@ import io.github.fluxism.wattwatch.data.model.DrainSessionDelta
 import io.github.fluxism.wattwatch.data.model.ForensicsBaselineSnapshot
 import io.github.fluxism.wattwatch.data.model.QuarantineLevel
 import io.github.fluxism.wattwatch.data.model.QuarantineRecord
+import io.github.fluxism.wattwatch.data.parser.SnapshotDeltaCalculator
 import io.github.fluxism.wattwatch.monitor.SleepWatchdogService
+import io.github.fluxism.wattwatch.monitor.UnplugState
 import io.github.fluxism.wattwatch.shizuku.ProcessSnapshot
 import io.github.fluxism.wattwatch.shizuku.AppPolicyState
 import io.github.fluxism.wattwatch.shizuku.ShizukuStatus
@@ -76,6 +78,9 @@ data class WattWatchUiState(
     val savedSnapshots: List<ForensicsBaselineSnapshot> = emptyList(),
     val selectedBaselineId: Long? = null,
     val activeDelta: DrainSessionDelta? = null,
+    val unplug: UnplugState = UnplugState(),
+    val unplugDelta: DrainSessionDelta? = null,
+    val checkpointThreshold: Int? = null,
     val quarantineRecords: List<QuarantineRecord> = emptyList(),
     val isWatchdogRunning: Boolean = false,
     val inspectedPackage: String? = null,
@@ -95,6 +100,7 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _uiState = MutableStateFlow(
         WattWatchUiState(
+            checkpointThreshold = app.unplugMonitor.threshold,
             themeMode = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, null)),
         )
     )
@@ -118,6 +124,25 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             SleepWatchdogService.isRunning.collectLatest { running ->
                 _uiState.update { it.copy(isWatchdogRunning = running) }
+            }
+        }
+        viewModelScope.launch {
+            app.unplugMonitor.state.collectLatest { session ->
+                _uiState.update { state ->
+                    state.copy(unplug = session, unplugDelta = unplugDelta(session, state.forensics))
+                }
+                session.checkpointId?.let { id ->
+                    val snaps = repo.getSavedSnapshots()
+                    if (snaps.any { it.id == id }) {
+                        _uiState.update { state ->
+                            state.copy(
+                                savedSnapshots = snaps,
+                                selectedBaselineId = id,
+                                activeDelta = computeDeltaFor(id, snaps, state.forensics),
+                            )
+                        }
+                    }
+                }
             }
         }
         loadPersistedState()
@@ -222,6 +247,7 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
                 val delta = computeDeltaFor(baselineId, snaps, snapshot)
                 state.copy(
                     forensics = snapshot ?: state.forensics,
+                    unplugDelta = unplugDelta(state.unplug, snapshot),
                     isRefreshingFull = false,
                     savedSnapshots = snaps,
                     selectedBaselineId = baselineId,
@@ -319,6 +345,15 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
         }
+    }
+
+    fun toggleUnplugCheckpoint(enable: Boolean) {
+        setCheckpointThreshold(if (enable) app.unplugMonitor.minimumCharge else null)
+    }
+
+    fun setCheckpointThreshold(threshold: Int?) {
+        app.unplugMonitor.threshold = threshold
+        _uiState.update { it.copy(checkpointThreshold = threshold) }
     }
 
     fun toggleWatchdog(enable: Boolean) {
@@ -614,6 +649,12 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
+    private fun unplugDelta(session: UnplugState, snapshot: FullForensicsSnapshot?): DrainSessionDelta? {
+        val base = session.baseline ?: return null
+        val now = snapshot?.counters ?: return null
+        return SnapshotDeltaCalculator.sinceUnplug(base, now)
+    }
+
     private fun computeDeltaFor(
         baselineId: Long?,
         snapshots: List<ForensicsBaselineSnapshot>,
@@ -621,7 +662,10 @@ class WattWatchViewModel(application: Application) : AndroidViewModel(applicatio
     ): DrainSessionDelta? {
         if (baselineId == null || forensics == null) return null
         val base = snapshots.firstOrNull { it.id == baselineId } ?: return null
-        return repo.computeDeltaAgainstLatest(base, forensics.batteryStats)
+        val now = forensics.counters
+        if (now.timestampMs < base.timestampMs) return SnapshotDeltaCalculator.compute(base, base)
+        if (base.statsStartMs > 0 && now.statsStartMs != base.statsStartMs) return null
+        return SnapshotDeltaCalculator.compute(base, now)
     }
 
     companion object {

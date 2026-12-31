@@ -7,7 +7,7 @@ import io.github.fluxism.wattwatch.data.model.KernelWakeLock
 import io.github.fluxism.wattwatch.data.model.SubsystemDrain
 
 /**
- * Parses `dumpsys batterystats --checkin` CSV output (stable across Android 10–17).
+ * Parses `dumpsys batterystats -c` CSV output (stable across Android 10–17).
  *
  * Extracts:
  *  - `uid`: UID -> package list
@@ -46,6 +46,8 @@ object BatteryStatsCheckinParser {
         if (raw.isBlank()) return BatteryStatsSummary()
 
         var batteryRealtimeMs = 0L
+        var statsStartMs = 0L
+        var pluggedTimeMs = -1L
         var batteryUptimeMs = 0L
         var screenOffRealtimeMs = 0L
         var screenOffUptimeMs = 0L
@@ -80,7 +82,7 @@ object BatteryStatsCheckinParser {
             if (cols.size < 5) continue
 
             val uid = cols[1].toIntOrNull() ?: continue
-            val aggregation = cols[2] // "i" info, "l" since-last-charge, "u" current
+            val aggregation = cols[2]
             val tag = cols[3]
 
             // UID -> package mapping lives in "i" (info) rows
@@ -93,14 +95,17 @@ object BatteryStatsCheckinParser {
                 continue
             }
 
-            // Use "l" (since last charge / unplugged) for primary forensics
+            // The "l" reporting period may span multiple unplug events.
             if (aggregation != "l") continue
 
             when (tag) {
                 "bt" -> {
                     // 9,0,l,bt,startCount,battReal,battUp,totalReal,totalUp,startClock,
                     //   battScreenOffReal,battScreenOffUp,estCapMah,minLearnedUah,maxLearnedUah,screenDozeMs
-                    batteryRealtimeMs = cols.getOrNull(5)?.toLongOrNull() ?: batteryRealtimeMs
+                    batteryRealtimeMs = cols.getOrNull(5)?.toLongOrNull() ?: continue
+                    val totalRealtimeMs = cols.getOrNull(7)?.toLongOrNull() ?: continue
+                    statsStartMs = cols.getOrNull(9)?.toLongOrNull() ?: 0L
+                    pluggedTimeMs = totalRealtimeMs - batteryRealtimeMs
                     batteryUptimeMs = cols.getOrNull(6)?.toLongOrNull() ?: batteryUptimeMs
                     screenOffRealtimeMs = cols.getOrNull(10)?.toLongOrNull() ?: screenOffRealtimeMs
                     screenOffUptimeMs = cols.getOrNull(11)?.toLongOrNull() ?: screenOffUptimeMs
@@ -227,6 +232,8 @@ object BatteryStatsCheckinParser {
             .sortedByDescending { it.mah }
 
         return BatteryStatsSummary(
+            statsStartMs = statsStartMs,
+            pluggedTimeMs = pluggedTimeMs,
             batteryRealtimeMs = batteryRealtimeMs,
             batteryUptimeMs = batteryUptimeMs,
             screenOffRealtimeMs = screenOffRealtimeMs,

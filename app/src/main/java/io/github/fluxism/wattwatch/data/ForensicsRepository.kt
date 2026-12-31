@@ -18,7 +18,6 @@ import io.github.fluxism.wattwatch.data.model.BatteryStatsSummary
 import io.github.fluxism.wattwatch.data.model.CpuInfoSnapshot
 import io.github.fluxism.wattwatch.data.model.CrashOrThermalEvent
 import io.github.fluxism.wattwatch.data.model.DiagnosticAlert
-import io.github.fluxism.wattwatch.data.model.DrainSessionDelta
 import io.github.fluxism.wattwatch.data.model.EventKind
 import io.github.fluxism.wattwatch.data.model.ForensicsBaselineSnapshot
 import io.github.fluxism.wattwatch.data.model.GuardrailTier
@@ -34,7 +33,6 @@ import io.github.fluxism.wattwatch.data.parser.CrashEventParser
 import io.github.fluxism.wattwatch.data.parser.JobSchedulerDumpParser
 import io.github.fluxism.wattwatch.data.parser.OffenderScorer
 import io.github.fluxism.wattwatch.data.parser.PowerDumpParser
-import io.github.fluxism.wattwatch.data.parser.SnapshotDeltaCalculator
 import io.github.fluxism.wattwatch.data.parser.SuspendedPackagesParser
 import io.github.fluxism.wattwatch.data.parser.SystemGuardrails
 import io.github.fluxism.wattwatch.shizuku.AppPolicyState
@@ -56,6 +54,7 @@ data class FastPulseSnapshot(
 data class FullForensicsSnapshot(
     val powerState: PowerServiceState,
     val batteryStats: BatteryStatsSummary,
+    val counters: ForensicsBaselineSnapshot,
     val alarmStats: List<AlarmUidStats>,
     val pendingAlarmsPerUid: Map<Int, Int>,
     val scheduledJobs: List<ScheduledJobSummary>,
@@ -184,7 +183,7 @@ class ForensicsRepository(
     }
 
     /**
-     * Comprehensive forensics sweep across power, batterystats --checkin, alarm, jobscheduler,
+     * Comprehensive forensics sweep across power, batterystats -c, alarm, jobscheduler,
      * cpuinfo, activity processes, standby buckets, Doze whitelist, and crash/thermal events.
      */
     suspend fun fetchFullForensics(): FullForensicsSnapshot? = withContext(Dispatchers.IO) {
@@ -197,7 +196,7 @@ class ForensicsRepository(
             }
             val battDef = async {
                 ShizukuConnectionManager.readPipeText(
-                    runCatching { svc.dumpServicePipe("batterystats", arrayOf("--checkin")) }.getOrNull()
+                    runCatching { svc.dumpServicePipe("batterystats", arrayOf("-c", "--charged")) }.getOrNull()
                 )
             }
             val alarmDef = async {
@@ -307,6 +306,7 @@ class ForensicsRepository(
             FullForensicsSnapshot(
                 powerState = powerState,
                 batteryStats = batteryStats,
+                counters = buildSnapshotFromStats("Now", batteryReader.readSample().levelPct, batteryStats),
                 alarmStats = alarmResult.stats,
                 pendingAlarmsPerUid = alarmResult.pendingPerUid,
                 scheduledJobs = scheduledJobs,
@@ -772,22 +772,21 @@ class ForensicsRepository(
 
     suspend fun captureAndSaveBaseline(label: String): ForensicsBaselineSnapshot? =
         withContext(Dispatchers.IO) {
+            val snapshot = captureBaseline(label, batteryReader.readSample().levelPct) ?: return@withContext null
+            snapshot.copy(id = database.insertSnapshot(snapshot))
+        }
+
+    suspend fun captureBaseline(label: String, level: Int): ForensicsBaselineSnapshot? =
+        withContext(Dispatchers.IO) {
             val svc = shizukuManager.currentServiceOrNull() ?: return@withContext null
             val raw = ShizukuConnectionManager.readPipeText(
-                runCatching { svc.dumpServicePipe("batterystats", arrayOf("--checkin")) }.getOrNull()
+                runCatching { svc.dumpServicePipe("batterystats", arrayOf("-c", "--charged")) }.getOrNull()
             )
             if (raw.isBlank()) return@withContext null
             val stats = BatteryStatsCheckinParser.parse(raw)
-            val batt = batteryReader.readSample()
-            val snapshot = buildSnapshotFromStats(label, batt.levelPct, stats)
-            val id = database.insertSnapshot(snapshot)
-            snapshot.copy(id = id)
+            if (stats.statsStartMs <= 0 || stats.pluggedTimeMs < 0) return@withContext null
+            buildSnapshotFromStats(label, level, stats)
         }
-
-    fun buildLiveSnapshot(label: String, stats: BatteryStatsSummary): ForensicsBaselineSnapshot {
-        val batt = batteryReader.readSample()
-        return buildSnapshotFromStats(label, batt.levelPct, stats)
-    }
 
     private fun buildSnapshotFromStats(
         label: String,
@@ -803,7 +802,7 @@ class ForensicsRepository(
         }
         val energyByPkg = HashMap<String, Double>()
         stats.uidEnergyMah.forEach { (uid, mah) ->
-            if (mah > 0.1) {
+            if (mah > 0.0) {
                 val pkg = resolvePackageForUid(uid, null, stats.uidToPackages)
                 energyByPkg[pkg] = (energyByPkg[pkg] ?: 0.0) + mah
             }
@@ -819,6 +818,8 @@ class ForensicsRepository(
             label = label,
             timestampMs = System.currentTimeMillis(),
             batteryLevelPct = levelPct,
+            statsStartMs = stats.statsStartMs,
+            pluggedTimeMs = stats.pluggedTimeMs,
             batteryRealtimeMs = stats.batteryRealtimeMs,
             screenOffRealtimeMs = stats.screenOffRealtimeMs,
             screenOffUptimeMs = stats.screenOffUptimeMs,
@@ -840,20 +841,12 @@ class ForensicsRepository(
     suspend fun getQuarantineRecords(): List<QuarantineRecord> =
         withContext(Dispatchers.IO) { database.getAllQuarantineRecords() }
 
-    fun computeDeltaAgainstLatest(
-        baseline: ForensicsBaselineSnapshot,
-        currentStats: BatteryStatsSummary,
-    ): DrainSessionDelta {
-        val nowSnap = buildLiveSnapshot("Now", currentStats)
-        return SnapshotDeltaCalculator.compute(baseline, nowSnap)
-    }
-
     fun buildMarkdownReport(snapshot: FullForensicsSnapshot): String {
         val bs = snapshot.batteryStats
         return buildString {
             appendLine("# WattWatch Forensics Report")
             appendLine()
-            appendLine("## Battery Summary (Since Last Charge)")
+            appendLine("## Android BatteryStats (cumulative)")
             appendLine("- **Total Discharge:** ${bs.totalDischargeMah} mAh (Screen-Off: ${bs.screenOffDischargeMah} mAh, Deep Doze: ${bs.deepDozeDischargeMah} mAh)")
             appendLine("- **Deep Sleep Ratio:** ${"%.1f".format(bs.deepSleepPctOfScreenOff)}% (${OffenderScorer.formatCompactDuration(bs.deepSleepMs)} asleep / ${OffenderScorer.formatCompactDuration(bs.screenOffRealtimeMs)} screen-off)")
             appendLine("- **Total Partial Wakelock Time:** ${OffenderScorer.formatCompactDuration(bs.totalPartialWakeLockMs)}")

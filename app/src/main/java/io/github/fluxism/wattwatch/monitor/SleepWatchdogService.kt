@@ -110,7 +110,7 @@ class SleepWatchdogService : Service() {
                 "Sleep Drain Watchdog",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Zero-polling screen-off/on baseline capture for overnight drain reports"
+                description = "Battery snapshots at screen changes and unplug events"
             }
         )
         nm.createNotificationChannel(
@@ -138,7 +138,7 @@ class SleepWatchdogService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_WATCHDOG)
             .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
             .setContentTitle("WattWatch Sleep Watchdog Active")
-            .setContentText("Zero-polling · snapshots only on screen off/on")
+            .setContentText("Capturing screen changes and unplug events")
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)

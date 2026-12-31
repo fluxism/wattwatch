@@ -32,17 +32,29 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.fluxism.wattwatch.data.parser.OffenderScorer
+import io.github.fluxism.wattwatch.shizuku.ShizukuStatus
 import io.github.fluxism.wattwatch.ui.ForensicsSubTab
 import io.github.fluxism.wattwatch.ui.WattWatchUiState
 import io.github.fluxism.wattwatch.ui.WattWatchViewModel
@@ -60,6 +72,7 @@ import io.github.fluxism.wattwatch.ui.theme.WattType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun ForensicsScreen(
@@ -70,6 +83,11 @@ fun ForensicsScreen(
 ) {
     val forensics = state.forensics
     val bs = forensics?.batteryStats
+
+    LifecycleResumeEffect(state.unplug.baseline?.timestampMs) {
+        if (state.unplug.baseline != null && !state.isRefreshingFull) viewModel.refreshFullForensics()
+        onPauseOrDispose { }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -104,13 +122,17 @@ fun ForensicsScreen(
             return@LazyColumn
         }
 
+        item(key = "unplug") {
+            SinceLastCharge(state, viewModel)
+        }
+
         // 1. Battery Historian Summary + Deep Sleep Segmented Bar
         item(key = "historian_summary") {
             TelemetryCard {
                 SectionHeader(
                     help = HelpTopic.CHARGE,
-                    title = "Since Last Charge",
-                    subtitle = "On battery ${OffenderScorer.formatCompactDuration(bs.batteryRealtimeMs)} · Screen off ${OffenderScorer.formatCompactDuration(bs.screenOffRealtimeMs)}",
+                    title = "Android BatteryStats",
+                    subtitle = "Cumulative · ${OffenderScorer.formatCompactDuration(bs.batteryRealtimeMs)} on battery · ${OffenderScorer.formatCompactDuration(bs.screenOffRealtimeMs)} screen off",
                     trailing = {
                         OutlinedButton(
                             onClick = onExportReport,
@@ -192,7 +214,7 @@ fun ForensicsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         HelpHeading(HelpTopic.TRACKER, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Automatically record checkpoints whenever the screen turns off and back on.",
+                            "Save screen-off and screen-on checkpoints and track unplug events in the background.",
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
@@ -263,6 +285,12 @@ fun ForensicsScreen(
                     }
                 }
 
+                if (state.selectedBaselineId != null && state.activeDelta == null && !state.isRefreshingFull) {
+                    Text(
+                        "No comparable counters for this checkpoint. Refresh or mark a new baseline.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 state.activeDelta?.let { delta ->
                     Spacer(Modifier.height(12.dp))
                     Column(
@@ -353,7 +381,7 @@ fun ForensicsScreen(
                     SectionHeader(
                         help = HelpTopic.SUBSYSTEMS,
                         title = "Subsystem Energy Breakdown",
-                        subtitle = "Estimated battery draw by hardware component",
+                        subtitle = "Cumulative until Android resets BatteryStats. WattWatch checkpoints do not reset these totals.",
                     )
                     Spacer(Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -540,5 +568,106 @@ fun ForensicsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SinceLastCharge(state: WattWatchUiState, viewModel: WattWatchViewModel) {
+    val session = state.unplug
+    val delta = state.unplugDelta
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { SimpleDateFormat("MMM d, HH:mm", locale) }
+    val subtitle = when {
+        state.shizukuStatus !is ShizukuStatus.Connected -> "Connect Shizuku to read battery usage."
+        session.plugged -> "Power connected. Tracking starts when you unplug."
+        session.capturing -> "Reading battery counters…"
+        session.baseline == null -> "Waiting for the next unplug with Shizuku connected."
+        delta != null -> "Unplugged ${formatter.format(Date(delta.startTimestampMs))} at ${session.baseline.batteryLevelPct}% · ${OffenderScorer.formatCompactDuration(delta.wallElapsedMs)} measured"
+        state.isRefreshingFull -> "Refreshing battery counters…"
+        else -> "No matching counters for this session. Refresh or wait for the next unplug."
+    }
+    TelemetryCard {
+        SectionHeader(help = HelpTopic.UNPLUG, title = "Since last charge", subtitle = subtitle)
+        if (delta != null && state.shizukuStatus is ShizukuStatus.Connected) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricWell(
+                    help = HelpTopic.UNPLUG, label = "Drain", value = "${delta.batteryPctDrop}%",
+                    subtext = "${delta.deltaDischargeMah} mAh", modifier = Modifier.weight(1f),
+                )
+                MetricWell(
+                    help = HelpTopic.UNPLUG, label = "Awake",
+                    value = OffenderScorer.formatCompactDuration(delta.deltaScreenOffAwakeMs),
+                    subtext = "Screen off", modifier = Modifier.weight(1f),
+                )
+                MetricWell(
+                    help = HelpTopic.UNPLUG, label = "Partial WL",
+                    value = OffenderScorer.formatCompactDuration(delta.deltaPartialWakeLockMs),
+                    subtext = "${delta.topCulprits.sumOf { it.deltaAlarmWakeups }} wakeups",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("App usage since unplug", style = MaterialTheme.typography.titleSmall)
+            val apps = delta.topCulprits
+            var expanded by rememberSaveable(delta.startTimestampMs) { mutableStateOf(false) }
+            if (apps.isEmpty()) {
+                Text("No app activity recorded yet. Tap Refresh to update.", style = MaterialTheme.typography.bodySmall)
+            }
+            for (app in if (expanded) apps else apps.take(4)) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable { viewModel.openAppInspector(app.packageName) }
+                        .padding(vertical = 6.dp)
+                ) {
+                    Text(
+                        viewModel.resolveName(app.packageName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val energy = if (app.deltaEnergyMah > 0 && app.deltaEnergyMah < 0.01) {
+                        "<0.01"
+                    } else "%.2f".format(app.deltaEnergyMah)
+                    val locks = OffenderScorer.formatCompactDuration(app.deltaWakeLockMs)
+                    Text(
+                        "$energy mAh · WL $locks · ${app.deltaAlarmWakeups} wakeups",
+                        style = WattType.MicroMono.copy(color = WattColors.CobaltDark),
+                    )
+                }
+            }
+            if (apps.size > 4) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Show fewer" else "Show all ${apps.size} apps")
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = WattColors.BorderHairline)
+        val threshold = state.checkpointThreshold
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Save checkpoint on unplug", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(
+                modifier = Modifier.semantics { contentDescription = "Save checkpoint on unplug" },
+                checked = threshold != null,
+                onCheckedChange = viewModel::toggleUnplugCheckpoint,
+                colors = SwitchDefaults.colors(checkedTrackColor = WattColors.Cobalt),
+            )
+        }
+        if (threshold != null) {
+            Text("Minimum charge reached · $threshold%", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                modifier = Modifier.semantics { contentDescription = "Minimum charge reached" },
+                value = threshold.toFloat(),
+                onValueChange = { viewModel.setCheckpointThreshold(it.roundToInt()) },
+                valueRange = 5f..100f,
+                steps = 18,
+            )
+        }
+        Text(
+            if (state.isWatchdogRunning) "Automatic Sleep Tracker is listening for unplug events in the background."
+            else "For background capture, enable Automatic Sleep Tracker below. Keep Shizuku connected.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
